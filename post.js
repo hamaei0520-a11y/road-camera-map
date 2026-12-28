@@ -9,7 +9,8 @@ const MUNI = Object.fromEntries(`27100大阪市 27102大阪市都島区 27103大
 30201和歌山市 30202海南市 30203橋本市 30204有田市 30205御坊市 30206田辺市 30207新宮市 30208紀の川市 30209岩出市 30304紀美野町 30341かつらぎ町 30343九度山町 30344高野町 30361湯浅町 30362広川町 30366有田川町 30381美浜町 30382日高町 30383由良町 30390印南町 30391みなべ町 30392日高川町 30401白浜町 30404上富田町 30406すさみ町 30421那智勝浦町 30422太地町 30424古座川町 30427北山村 30428串本町`
   .split(/\s+/).map((x) => [x.slice(0, 5), x.slice(5)]));
 
-const POST_ZOOM = 15;
+const POST_ZOOM = 15; // 場所を選ぶときの、画面の地図の拡大率
+const IMAGE_ZOOM = 16; // 送る画像に入れる地図の拡大率
 const post = { pin: null, at: null, place: null, view: null, token: 0, url: null };
 
 // ---------- 場所の名前 ----------
@@ -133,6 +134,7 @@ function openPost(latlng) {
   $('shade').hidden = true; // 場所を直せるように、地図を操作できるままにする
   post.view = view;
   onSheetEnd = endPost;
+  preparePostFont();
   setPlace(latlng);
   showAboveSheet(latlng);
 }
@@ -217,12 +219,32 @@ const loadImage = (src, cors) => new Promise((resolve, reject) => {
   img.src = src;
 });
 
+// 送る画像の配色と書体
+const POST_COLOR = { back: '#e6ecea', text: '#1d4248', sub: '#4a686b', pin: '#c2553a' };
+const postFont = (weight, size) => `${weight} ${size}px "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif`;
+// 書体（Google Fonts、無料）は、写真の画面を開いたときに読む。読めないときは、端末の書体で描く
+function preparePostFont() {
+  preparePostFont.job ||= new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap';
+    link.onload = resolve;
+    link.onerror = () => { link.remove(); preparePostFont.job = null; resolve(); }; // 次のときに読み直す
+    document.head.append(link);
+  });
+  return preparePostFont.job;
+}
+async function loadPostFont(text) {
+  const job = preparePostFont().then(() => Promise.all([400, 500, 700].map((w) => document.fonts.load(postFont(w, 40), text))));
+  await Promise.race([job.catch(() => null), wait(5000)]);
+}
+
 // 選んだ場所を中心にした小さな地図を描く
 // 接続が切れて地図の一部が抜けることがあるので、4回まで試す
 async function loadTile(tx, ty) {
   for (let i = 0; ; i++) {
     try {
-      return await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${POST_ZOOM}/${tx}/${ty}.png?post${i || ''}`, true);
+      return await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${IMAGE_ZOOM}/${tx}/${ty}.png?post${i || ''}`, true);
     } catch (e) {
       if (i >= 3) throw e;
       await wait(400 * (i + 1));
@@ -231,9 +253,9 @@ async function loadTile(tx, ty) {
 }
 
 async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
-  const scale = 2.3; // 地名が読める大きさに拡大する
+  const scale = 1.75; // 地名が読める大きさに拡大する。2倍を超えると、縦長の写真で駅名などが切れやすい
   const unit = Math.min(w, h);
-  const c = map.project(at, POST_ZOOM);
+  const c = map.project(at, IMAGE_ZOOM);
   const size = 256 * scale;
   const left = c.x - w / 2 / scale;
   const top = c.y - h / 2 / scale;
@@ -254,14 +276,14 @@ async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
   for (const { img, tx, ty } of tiles) ctx.drawImage(img, x + (tx * 256 - left) * scale, y + (ty * 256 - top) * scale, size + 1, size + 1);
   if (!tiles.length) {
     ctx.fillStyle = '#5a6877';
-    ctx.font = `${Math.round(unit * 0.075)}px sans-serif`;
+    ctx.font = postFont(500, Math.round(unit * 0.075));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('地図を取得できません', x + w / 2, y + h / 2);
     ctx.restore();
     return;
   }
-  const r = unit * 0.09; // 印
+  const r = unit * 0.065; // 印
   const px = x + w / 2;
   const py = y + h / 2;
   ctx.beginPath();
@@ -269,7 +291,7 @@ async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
   ctx.lineTo(px - r * 0.8, py - r * 1.6);
   ctx.arc(px, py - r * 2.1, r, Math.PI * 0.85, Math.PI * 0.15);
   ctx.closePath();
-  ctx.fillStyle = '#e03131';
+  ctx.fillStyle = POST_COLOR.pin;
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = r * 0.28;
   ctx.fill();
@@ -280,79 +302,74 @@ async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
   ctx.fill();
   const credits = ['地図：国土地理院', ...(banchi ? ['番：街区レベル位置参照情報 国土交通省'] : [])];
   let cw;
-  for (let n = 28; n >= 16; n -= 1) { // 地図の幅に収まる大きさにする
-    ctx.font = `${n}px sans-serif`;
+  for (let n = 22; n >= 16; n -= 1) { // 地図の幅に収まる大きさにする
+    ctx.font = postFont(400, n);
     cw = Math.max(...credits.map((t) => ctx.measureText(t).width)) + 20;
     if (cw <= w) break;
   }
-  const ch = credits.length * 36 + 4;
+  const ch = credits.length * 28 + 4;
   ctx.fillStyle = 'rgba(255,255,255,.85)';
   ctx.fillRect(x, y + h - ch, cw, ch);
   ctx.fillStyle = '#333';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  credits.forEach((t, i) => ctx.fillText(t, x + 10, y + h - ch + 20 + i * 36));
+  credits.forEach((t, i) => ctx.fillText(t, x + 10, y + h - ch + 16 + i * 28));
   ctx.restore();
 }
 
-const POST_FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif';
-// 幅に収まる文字の大きさを決め、入りきらなければ最大2行に分ける
-function fitText(ctx, text, width, size, weight, color) {
-  const set = (n) => { ctx.font = `${weight} ${n}px ${POST_FONT}`; };
-  let n = size;
-  for (set(n); ctx.measureText(text).width > width && n > size * 0.6; set(n)) n -= 1;
-  const lines = [''];
-  for (const ch of text) {
-    if (ctx.measureText(lines.at(-1) + ch).width > width) lines.push('');
-    lines[lines.length - 1] += ch;
-  }
-  if (lines.length > 2) { lines.length = 2; lines[1] = `${lines[1].slice(0, -1)}…`; }
-  return { lines, font: ctx.font, color, step: n * 1.2, height: lines.length * n * 1.2 };
-}
-
-// 横長の写真：上から 写真・文字・地図。縦長や正方形の写真：上に 写真と地図を横並び、下に文字。
-// 写真を大きく見せるため、文字は小さめにして、残りを写真と地図に使う
+// 縦長や正方形の写真：上に 写真と地図を横並び、下に文字。横長の写真：上から 写真・文字・地図。
+// 文字の欄は、左に住所と場所、右に撮影の時刻と日付。写真を大きく見せるため、低くする
 async function buildImage(photo, place, timeText, at) {
   const W = 1440;
   const MAX_H = W * 1.5; // これより縦長だと、LINEのトーク画面で下が切れるおそれがある
-  const PAD = 40; // 文字の左右の余白
-  const PAD_Y = 20; // 文字の上下の余白
-  const GAP = 4;
   const MAP_H = 640; // 横長の写真のときの、地図の高さ
+  const PAD = 48; // 文字の左右の余白
+  const PAD_Y = 34; // 文字の上下の余白
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const texts = [
-    fitText(ctx, place.title, W - PAD * 2, 64, 700, '#ffffff'),
-    ...(place.landmark ? [fitText(ctx, place.landmark, W - PAD * 2, 44, 600, '#d6e2ee')] : []),
-    fitText(ctx, timeText, W - PAD * 2, 34, 700, '#ffe066'),
-  ];
-  const textH = Math.round(texts.reduce((sum, t) => sum + t.height + GAP, PAD_Y * 2 - GAP));
+  const shot = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
+  const [date, time] = shot ? [`${shot[1]} 撮影`, shot[2]] : [timeText, ''];
+  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省');
+
+  const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
+  const room = W - PAD * 2 - 60 - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
+  const fit = (text, weight, size, min) => { // 幅に収まる文字の大きさ
+    let n = size;
+    while (n > min && width(postFont(weight, n), text) > room) n -= 1;
+    return n;
+  };
+  const big = fit(place.title, 700, 62, 36);
+  const small = place.landmark ? fit(place.landmark, 500, 38, 26) : 0;
+  const textH = Math.round(PAD_Y * 2 + Math.max(big * 1.16 + (small && 12 + small * 1.16), time ? 98 : 0));
 
   const wide = photo.naturalWidth / photo.naturalHeight > 1.15;
-  const maxW = wide ? W : W * 0.625;
-  const maxH = MAX_H - textH - (wide ? MAP_H : 0);
-  const fit = Math.min(maxW / photo.naturalWidth, maxH / photo.naturalHeight);
-  const pw = Math.round(photo.naturalWidth * fit);
-  const ph = Math.round(photo.naturalHeight * fit);
+  const ratio = Math.min((wide ? W : W * 0.625) / photo.naturalWidth, (MAX_H - textH - (wide ? MAP_H : 0)) / photo.naturalHeight);
+  const pw = Math.round(photo.naturalWidth * ratio);
+  const ph = Math.round(photo.naturalHeight * ratio);
   const box = wide // 地図の位置と大きさ
     ? { x: 0, y: ph + textH, w: W, h: MAP_H }
     : { x: pw, y: 0, w: W - pw, h: ph };
   canvas.width = W;
   canvas.height = ph + textH + (wide ? box.h : 0);
-  ctx.fillStyle = '#17324d';
+  ctx.fillStyle = POST_COLOR.back;
   ctx.fillRect(0, 0, W, canvas.height);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(photo, wide ? (W - pw) / 2 : 0, 0, pw, ph);
   await drawMiniMap(ctx, box.x, box.y, box.w, box.h, at, place.banchi);
-  ctx.textBaseline = 'top';
+
+  const middle = ph + textH / 2;
+  const write = (text, x, y, font, color, max) => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y, max);
+  };
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  let y = ph + PAD_Y;
-  for (const t of texts) {
-    ctx.font = t.font;
-    ctx.fillStyle = t.color;
-    t.lines.forEach((line, i) => ctx.fillText(line, PAD, y + i * t.step));
-    y += t.height + GAP;
-  }
+  write(place.title, PAD, small ? ph + PAD_Y + big * 0.58 : middle, postFont(700, big), POST_COLOR.text, room);
+  if (small) write(place.landmark, PAD, ph + textH - PAD_Y - small * 0.58, postFont(500, small), POST_COLOR.sub, room);
+  ctx.textAlign = 'right';
+  if (time) write(time, W - PAD, middle - 26, postFont(500, 44), POST_COLOR.text);
+  write(date, W - PAD, time ? middle + 28 : middle, postFont(500, 30), POST_COLOR.sub);
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('画像を作れません'))), 'image/jpeg', 0.88);
   });
