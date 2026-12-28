@@ -580,7 +580,7 @@ $('btnInfo').addEventListener('click', () => {
     <h3>渋滞・規制の時刻</h3>
     <p class="note">「14:05 に取得」は、このサイトが情報を受け取った時刻です。道路の状況を調べた時刻ではありません。開いている間は5分ごとに更新し、30分ほど操作がないと更新を休みます。</p>
     <h3>写真を送るには</h3>
-    <p class="note">地図の印のない所をタップすると、その場所と日時を入れた写真を作り、LINEなどで送れます。写真はこのサイトに保存されません。</p>
+    <p class="note">地図の印のない所をタップするか、右上の現在地のボタンを押すと、その場所と日時を入れた写真を作り、LINEなどで送れます。写真はこのサイトに保存されません。</p>
     <h3>出典</h3>
     <p class="note">地図、住所：国土地理院／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
@@ -590,14 +590,20 @@ $('btnInfo').addEventListener('click', () => {
 // ---------- 現在地 ----------
 let me;
 $('btnLocate').addEventListener('click', () => {
+  if (post.pin) { $('postHere').click(); return; } // 写真の画面を開いているときは、その場所を現在地に変える
   if (!navigator.geolocation) { toast('この端末では現在地を使えません。'); return; }
   navigator.geolocation.getCurrentPosition(({ coords }) => {
     const p = [coords.latitude, coords.longitude];
     if (me) me.setLatLng(p);
     else me = L.marker(p, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(map);
-    map.setView(p, 13);
-  }, (err) => toast(err.code === 1 ? '位置情報の利用が許可されていません。ブラウザの設定で許可してください。' : '現在地を取得できませんでした。'),
-  { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    if (!$('sheet').hidden) return; // 待つ間に開いた画面を、消さないようにする
+    map.setView(p, 13, { animate: false }); // 写真の画面を閉じると、この見え方に戻る
+    openPost(L.latLng(p));
+    $('postHere').textContent = `現在地に移動（誤差 約${Math.round(coords.accuracy)}m）`;
+  }, (err) => {
+    if (!$('sheet').hidden) return;
+    toast(err.code === 1 ? '位置情報の利用が許可されていません。ブラウザの設定で許可してください。' : '現在地を取得できませんでした。');
+  }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 });
 });
 
 function toast(message) {
