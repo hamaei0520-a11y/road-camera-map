@@ -10,7 +10,8 @@ const MUNI = Object.fromEntries(`27100大阪市 27102大阪市都島区 27103大
   .split(/\s+/).map((x) => [x.slice(0, 5), x.slice(5)]));
 
 const POST_ZOOM = 15; // 場所を選ぶときの、画面の地図の拡大率
-const IMAGE_ZOOM = 16; // 送る画像に入れる地図の拡大率
+// 送る画像に入れる2枚の地図。scale は、地名が読めるように引き伸ばす倍率
+const IMAGE_MAPS = { near: { zoom: 18, scale: 1.5 }, wide: { zoom: 16, scale: 1.45 } };
 const post = { pin: null, at: null, place: null, view: null, token: 0, url: null };
 
 // ---------- 場所の名前 ----------
@@ -94,6 +95,7 @@ function endPost(closed) {
   post.url = null;
   if (closed && post.view) map.setView(post.view.center, post.view.zoom); // 閉じたら、元の見え方に戻す
   post.view = null;
+  if (closed) tileCache.clear();
 }
 
 function setPlace(latlng) {
@@ -107,12 +109,9 @@ function setPlace(latlng) {
       icon: L.divIcon({ className: 'postpin', iconSize: [36, 46], iconAnchor: [18, 45], html: '<svg viewBox="0 0 36 46"><path d="M18 45C10 32 2 26 2 17a16 16 0 0 1 32 0c0 9-8 15-16 28z"/><circle cx="18" cy="17" r="6"/></svg>' }),
     }).addTo(map);
   }
-  const landmark = landmarkOf(at);
   $('postName').textContent = '住所を調べています…';
-  $('postNear').textContent = landmark;
-  post.place = addressOf(at).then(({ text: address, banchi }) => {
-    // 住所が分からないときは、目印と座標で示す
-    const place = address ? { title: address, landmark, banchi } : { title: landmark || coordText(at), landmark: landmark && coordText(at) };
+  $('postNear').textContent = landmarkOf(at);
+  post.place = placeOf(at).then((place) => {
     if (token === post.token && $('postName')) {
       $('postName').textContent = place.title;
       $('postNear').textContent = place.landmark;
@@ -121,16 +120,23 @@ function setPlace(latlng) {
   });
 }
 
+// 画像と画面に出す、場所の名前。住所が分からないときは、目印と座標で示す
+async function placeOf(at) {
+  const landmark = landmarkOf(at);
+  const { text: address, banchi } = await addressOf(at);
+  return address ? { title: address, landmark, banchi } : { title: landmark || coordText(at), landmark: landmark && coordText(at) };
+}
+
 function openPost(latlng) {
   const view = post.view || { center: map.getCenter(), zoom: map.getZoom() };
   openSheet('', `
     <p class="lead post"><strong id="postName"></strong><span id="postNear"></span></p>
-    <p class="note">場所がずれているときは、上の地図をタップし直してください。<button class="link" type="button" id="postHere">現在地に移動</button></p>
+    <p class="note">場所がずれているときは、地図をタップし直してください。<button class="link" type="button" id="postHere">現在地に移動</button></p>
     <div class="btns">
       <label class="btn main">写真を撮る<input type="file" accept="image/*" capture="environment" data-shoot></label>
       <label class="btn main">写真を選ぶ<input type="file" accept="image/jpeg,image/png,image/webp"></label>
     </div>
-    <p class="note">場所と日時を入れた画像を作り、次の画面でLINEやロゴチャなどで送り先を選択します。<br>スマホに写真を保存することはできますが、このサイトには写真を保存できません。</p>`);
+    <p class="note">画像確定後に、LINEやロゴチャ等で送付先を選択します。</p>`);
   $('sheetTitle').innerHTML = '<span class="plain">撮影した写真を確認した後に、送付先等を選択します。<strong>まだどこにも投稿されません。</strong></span>';
   $('shade').hidden = true; // 場所を直せるように、地図を操作できるままにする
   post.view = view;
@@ -159,21 +165,22 @@ map.on('click', (e) => {
 });
 map.on('dblclick zoomstart movestart', () => clearTimeout(tapTimer));
 
-$('sheetBody').addEventListener('click', (e) => {
-  if (e.target.id !== 'postHere') return;
-  const button = e.target;
+// 「現在地に移動」のボタン。撮影の前と後の画面で使う
+function locate(button, move) {
   const token = post.token;
-  const fail = (text) => { if (button.isConnected) button.textContent = text; };
-  if (!navigator.geolocation) { fail('現在地を使えません'); return; }
-  button.textContent = '現在地を調べています…';
+  const show = (text) => { if (button.isConnected) button.textContent = text; };
+  if (!navigator.geolocation) { show('現在地を使えません'); return; }
+  show('現在地を調べています…');
   navigator.geolocation.getCurrentPosition(({ coords }) => {
-    if (!button.isConnected || token !== post.token) return; // 待つ間に閉じた・選び直した
-    const p = L.latLng(coords.latitude, coords.longitude);
-    setPlace(p);
-    showAboveSheet(p);
-    button.textContent = `現在地に移動（誤差 約${Math.round(coords.accuracy)}m）`;
-  }, (err) => fail(err.code === 1 ? '位置情報が許可されていません' : '現在地を取得できませんでした（もう一度）'),
+    if (!button.isConnected) return; // 待つ間に閉じた
+    if (token !== post.token) { show('現在地に移動'); return; } // 待つ間に選び直した
+    move(L.latLng(coords.latitude, coords.longitude));
+    show(`現在地に移動（誤差 約${Math.round(coords.accuracy)}m）`);
+  }, (err) => show(err.code === 1 ? '位置情報が許可されていません' : '現在地を取得できませんでした（もう一度）'),
   { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 });
+}
+$('sheetBody').addEventListener('click', (e) => {
+  if (e.target.id === 'postHere') locate(e.target, (p) => { setPlace(p); showAboveSheet(p); });
 });
 
 // ---------- 2. 写真の撮影日時 ----------
@@ -240,30 +247,40 @@ async function loadPostFont(text) {
   await Promise.race([job.catch(() => null), wait(5000)]);
 }
 
-// 選んだ場所を中心にした小さな地図を描く
 // 接続が切れて地図の一部が抜けることがあるので、4回まで試す
-async function loadTile(tx, ty) {
+async function fetchTile(zoom, tx, ty) {
   for (let i = 0; ; i++) {
     try {
-      return await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${IMAGE_ZOOM}/${tx}/${ty}.png?post${i || ''}`, true);
+      return await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${zoom}/${tx}/${ty}.png?post${i || ''}`, true);
     } catch (e) {
       if (i >= 3) throw e;
       await wait(400 * (i + 1));
     }
   }
 }
+// 場所を直すたびに読み直さないように、写真の画面を閉じるまで取っておく
+const tileCache = new Map();
+function loadTile(zoom, tx, ty) {
+  const key = `${zoom}/${tx}/${ty}`;
+  if (!tileCache.has(key)) {
+    const job = fetchTile(zoom, tx, ty);
+    job.catch(() => tileCache.delete(key));
+    tileCache.set(key, job);
+  }
+  return tileCache.get(key);
+}
 
-async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
-  const scale = 1.75; // 地名が読める大きさに拡大する。2倍を超えると、縦長の写真で駅名などが切れやすい
-  const unit = Math.min(w, h);
-  const c = map.project(at, IMAGE_ZOOM);
+// 選んだ場所を中心にした地図を、box の位置に描く
+async function drawMiniMap(ctx, box, at, credits) {
+  const { x, y, w, h, zoom, scale } = box;
+  const c = map.project(at, zoom);
   const size = 256 * scale;
   const left = c.x - w / 2 / scale;
   const top = c.y - h / 2 / scale;
   const jobs = [];
   for (let tx = Math.floor(left / 256); tx * 256 < left + w / scale; tx++) {
     for (let ty = Math.floor(top / 256); ty * 256 < top + h / scale; ty++) {
-      jobs.push(loadTile(tx, ty).then((img) => ({ img, tx, ty })));
+      jobs.push(loadTile(zoom, tx, ty).then((img) => ({ img, tx, ty })));
     }
   }
   const timeout = new Promise((resolve) => { setTimeout(resolve, 8000, 'timeout'); });
@@ -277,14 +294,14 @@ async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
   for (const { img, tx, ty } of tiles) ctx.drawImage(img, x + (tx * 256 - left) * scale, y + (ty * 256 - top) * scale, size + 1, size + 1);
   if (!tiles.length) {
     ctx.fillStyle = '#5a6877';
-    ctx.font = postFont(500, Math.round(unit * 0.075));
+    ctx.font = postFont(500, 36);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('地図を取得できません', x + w / 2, y + h / 2);
+    ctx.fillText('地図を取得できません', x + w / 2, y + h / 2, w - 20);
     ctx.restore();
     return;
   }
-  const r = unit * 0.065; // 印
+  const r = 27; // 印
   const px = x + w / 2;
   const py = y + h / 2;
   ctx.beginPath();
@@ -301,29 +318,49 @@ async function drawMiniMap(ctx, x, y, w, h, at, banchi) {
   ctx.arc(px, py - r * 2.1, r * 0.38, 0, Math.PI * 2);
   ctx.fillStyle = '#fff';
   ctx.fill();
-  const credits = ['地図：国土地理院', ...(banchi ? ['番：街区レベル位置参照情報 国土交通省'] : [])];
-  let cw;
-  for (let n = 22; n >= 16; n -= 1) { // 地図の幅に収まる大きさにする
-    ctx.font = postFont(400, n);
-    cw = Math.max(...credits.map((t) => ctx.measureText(t).width)) + 20;
-    if (cw <= w) break;
+  if (credits.length) {
+    let cw;
+    for (let n = 22; n >= 16; n -= 1) { // 地図の幅に収まる大きさにする
+      ctx.font = postFont(400, n);
+      cw = Math.max(...credits.map((t) => ctx.measureText(t).width)) + 20;
+      if (cw <= w) break;
+    }
+    const ch = credits.length * 28 + 4;
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.fillRect(x, y + h - ch, cw, ch);
+    ctx.fillStyle = '#333';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    credits.forEach((t, i) => ctx.fillText(t, x + 10, y + h - ch + 16 + i * 28));
   }
-  const ch = credits.length * 28 + 4;
-  ctx.fillStyle = 'rgba(255,255,255,.85)';
-  ctx.fillRect(x, y + h - ch, cw, ch);
-  ctx.fillStyle = '#333';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  credits.forEach((t, i) => ctx.fillText(t, x + 10, y + h - ch + 16 + i * 28));
   ctx.restore();
 }
 
-// 縦長や正方形の写真：上に 写真と地図を横並び、下に文字。横長の写真：上から 写真・文字・地図。
+const IMAGE_W = 1440; // 送る画像の幅
+const PHOTO_PART = 0.625; // 縦長の写真のときの、写真の幅の割合
+const WIDE = 1.15; // 縦横の比がこれより大きい写真を、横長として扱う
+
+// 場所を直すたびに使うので、写真を画像に入れる大きさまで縮めて持っておく
+function shrinkPhoto(img) {
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const ratio = Math.min(1, (w / h > WIDE ? IMAGE_W : IMAGE_W * PHOTO_PART) / w, IMAGE_W * 1.5 / h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * ratio);
+  canvas.height = Math.round(h * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+// 縦長や正方形の写真：左に写真、右に地図2枚（上が詳細図、下が広域図）、下に文字。
+// 横長の写真：上から 写真・文字・地図2枚（左が詳細図、右が広域図）。
 // 文字の欄は、左に住所と場所、右に撮影の時刻と日付。写真を大きく見せるため、低くする
 async function buildImage(photo, place, timeText, at) {
-  const W = 1440;
+  const W = IMAGE_W;
   const MAX_H = W * 1.5; // これより縦長だと、LINEのトーク画面で下が切れるおそれがある
   const MAP_H = 640; // 横長の写真のときの、地図の高さ
+  const GAP = 6; // 2枚の地図の間
   const PAD = 48; // 文字の左右の余白
   const PAD_Y = 34; // 文字の上下の余白
   const canvas = document.createElement('canvas');
@@ -343,20 +380,30 @@ async function buildImage(photo, place, timeText, at) {
   const small = place.landmark ? fit(place.landmark, 500, 38, 26) : 0;
   const textH = Math.round(PAD_Y * 2 + Math.max(big * 1.16 + (small && 12 + small * 1.16), time ? 98 : 0));
 
-  const wide = photo.naturalWidth / photo.naturalHeight > 1.15;
-  const ratio = Math.min((wide ? W : W * 0.625) / photo.naturalWidth, (MAX_H - textH - (wide ? MAP_H : 0)) / photo.naturalHeight);
-  const pw = Math.round(photo.naturalWidth * ratio);
-  const ph = Math.round(photo.naturalHeight * ratio);
-  const box = wide // 地図の位置と大きさ
-    ? { x: 0, y: ph + textH, w: W, h: MAP_H }
-    : { x: pw, y: 0, w: W - pw, h: ph };
+  const wide = photo.width / photo.height > WIDE;
+  const ratio = Math.min((wide ? W : W * PHOTO_PART) / photo.width, (MAX_H - textH - (wide ? MAP_H : 0)) / photo.height);
+  const pw = Math.round(photo.width * ratio);
+  const ph = Math.round(photo.height * ratio);
+  const half = Math.round((W - GAP) / 2);
+  const nearH = Math.round(ph * 0.4);
+  const maps = wide // 地図の位置と大きさ
+    ? [{ ...IMAGE_MAPS.near, x: 0, y: ph + textH, w: half, h: MAP_H },
+      { ...IMAGE_MAPS.wide, x: half + GAP, y: ph + textH, w: W - half - GAP, h: MAP_H }]
+    : [{ ...IMAGE_MAPS.near, x: pw, y: 0, w: W - pw, h: nearH },
+      { ...IMAGE_MAPS.wide, x: pw, y: nearH + GAP, w: W - pw, h: ph - nearH - GAP }];
   canvas.width = W;
-  canvas.height = ph + textH + (wide ? box.h : 0);
+  canvas.height = ph + textH + (wide ? MAP_H : 0);
   ctx.fillStyle = POST_COLOR.back;
   ctx.fillRect(0, 0, W, canvas.height);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(photo, wide ? (W - pw) / 2 : 0, 0, pw, ph);
-  await drawMiniMap(ctx, box.x, box.y, box.w, box.h, at, place.banchi);
+  ctx.fillStyle = '#fff'; // 2枚の地図の間の線
+  if (wide) ctx.fillRect(half, ph + textH, GAP, MAP_H);
+  else ctx.fillRect(pw, nearH, W - pw, GAP);
+  await Promise.all([
+    drawMiniMap(ctx, maps[0], at, []),
+    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : [])]),
+  ]);
 
   const middle = ph + textH / 2;
   const write = (text, x, y, font, color, max) => {
@@ -371,9 +418,11 @@ async function buildImage(photo, place, timeText, at) {
   ctx.textAlign = 'right';
   if (time) write(time, W - PAD, middle - 26, postFont(500, 44), POST_COLOR.text);
   write(date, W - PAD, time ? middle + 28 : middle, postFont(500, 30), POST_COLOR.sub);
-  return new Promise((resolve, reject) => {
+  const blob = await new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('画像を作れません'))), 'image/jpeg', 0.88);
   });
+  canvas.width = canvas.height = 0; // スマホのメモリーを空ける
+  return { blob, maps };
 }
 
 // ---------- 4. 確認して共有する ----------
@@ -388,14 +437,18 @@ async function usePhoto(file, justShot) {
   const token = ++post.token;
   const src = URL.createObjectURL(file);
   try {
-    const [photo, place, exif] = await Promise.all([loadImage(src), placeJob, shotTime(file)]);
+    const [img, place, exif] = await Promise.all([loadImage(src), placeJob, shotTime(file)]);
     const now = new Date();
     const taken = exif || (justShot ? now : null);
-    const blob = await buildImage(photo, place, taken ? `${ymdhm(taken)} 撮影` : `撮影日時不明（${mdhm(now)} 送信）`, at);
-    if (token !== post.token) return; // 作っている間に閉じられた
     const stamp = taken || now;
-    const name = `photo_${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}.jpg`;
-    showResult(new File([blob], name, { type: 'image/jpeg' }), place, at, view, taken, now);
+    const shot = {
+      photo: shrinkPhoto(img), taken, now,
+      timeText: taken ? `${ymdhm(taken)} 撮影` : `撮影日時不明（${mdhm(now)} 送信）`,
+      name: `photo_${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}.jpg`,
+    };
+    const made = await buildImage(shot.photo, place, shot.timeText, at);
+    if (token !== post.token) return; // 作っている間に閉じられた
+    showResult(shot, made, place, at, view);
   } catch (e) {
     if (token !== post.token) return;
     console.error(e);
@@ -412,31 +465,83 @@ function keepPost(view) {
   onSheetEnd = endPost;
 }
 
-function showResult(file, place, at, view, taken, now) {
-  const url = URL.createObjectURL(file);
+const SHARE_NOTE = 'LINE以外にも、LoGoチャットやメールで送付先を選ぶことができます。';
+
+function showResult(shot, made, place, at, view) {
+  const { taken, now } = shot;
+  const toFile = (blob) => new File([blob], shot.name, { type: 'image/jpeg' });
+  let file = toFile(made.blob);
   const canShare = Boolean(navigator.canShare?.({ files: [file] }));
   const days = taken ? Math.floor((now - taken) / 86400000) : 0;
   const warn = !taken ? 'この写真には撮影日時の記録がありません。いつの写真か、LINEで書き添えてください。'
     : days >= 1 ? `この写真は${days}日前に撮影されたものです。` : '';
-  const save = `<a class="btn ${canShare ? '' : 'main'}" href="${url}" download="${esc(file.name)}">画像を保存</a>`;
-  openSheet('この画像を送りますか？', `
-    <div class="shot made"><img src="${url}" alt="${esc(`${place.title}の写真。場所と日時入り`)}"></div>
+  openSheet('', `
+    <div class="shot made"><div class="pic"><img id="madeImg" alt=""><i id="madeTap" hidden></i><span id="madeBusy" role="status"></span></div></div>
     ${warn ? `<p class="alert old">${esc(warn)}</p>` : ''}
     ${canShare ? '' : '<p class="alert">この端末のブラウザからは直接送れません。画像を保存して、LINEで送ってください。</p>'}
-    <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">送付先を選択</button>' : ''}${save}
+    <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">送付先を選択</button>' : ''}<a class="btn ${canShare ? '' : 'main'}" id="madeSave" download="${esc(shot.name)}">画像を保存</a>
       <button class="btn" type="button" data-repost>選び直す</button></div>
-    ${canShare ? '<p class="note send" id="postNote">LINE以外にも、LoGoチャットやメールで送付先を選ぶことができます。</p>' : ''}`);
+    <p class="note send" id="postNote">${canShare ? SHARE_NOTE : ''}</p>`);
+  $('sheetTitle').innerHTML = '<span class="ask">場所がずれているときは地図をタップしてください。</span><button class="link" type="button" id="madeHere">現在地に移動</button>';
   keepPost(view);
-  post.url = url;
-  $('postShare')?.addEventListener('click', async () => {
+  const [img, tap, busy, share, save, note, here] = ['madeImg', 'madeTap', 'madeBusy', 'postShare', 'madeSave', 'postNote', 'madeHere'].map($);
+
+  // できた画像を画面に出し、送れる・保存できるようにする
+  const show = () => {
+    const old = post.url;
+    post.url = URL.createObjectURL(file);
+    img.onload = () => { tap.hidden = true; if (old) URL.revokeObjectURL(old); };
+    img.src = save.href = post.url;
+    img.alt = `${place.title}の写真。場所と日時、地図2枚入り`;
+    if (share) share.disabled = false;
+    busy.textContent = '';
+  };
+  show();
+
+  // 場所を直す。2枚の地図と住所を作り直し、終わるまでは前の画像を送れないようにする
+  const move = async (latlng) => {
+    const token = ++post.token;
+    const next = { lat: latlng.lat, lng: latlng.lng };
+    post.at = next;
+    if (share) share.disabled = true;
+    save.removeAttribute('href');
+    busy.textContent = '場所を直しています…';
+    note.textContent = canShare ? SHARE_NOTE : '';
+    try {
+      const nextPlace = await placeOf(next);
+      if (token !== post.token) return; // 待つ間に、閉じた・もう一度直した
+      const nextMade = await buildImage(shot.photo, nextPlace, shot.timeText, next);
+      if (token !== post.token) return;
+      [at, place, made, file] = [next, nextPlace, nextMade, toFile(nextMade.blob)];
+    } catch (e) {
+      if (token !== post.token) return;
+      console.error(e);
+      post.at = at; // 直す前の場所と画像に戻す
+      note.textContent = '場所を直せませんでした。もう一度、地図をタップしてください。';
+    }
+    show();
+  };
+  img.addEventListener('click', (e) => {
+    const k = IMAGE_W / img.clientWidth;
+    const [x, y] = [e.offsetX * k, e.offsetY * k];
+    const m = made.maps.find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+    if (!m) return; // 写真や文字の所
+    tap.style.left = `${e.offsetX}px`;
+    tap.style.top = `${e.offsetY}px`;
+    tap.hidden = false;
+    here.textContent = '現在地に移動';
+    move(map.unproject(map.project(at, m.zoom).add([(x - m.x - m.w / 2) / m.scale, (y - m.y - m.h / 2) / m.scale]), m.zoom));
+  });
+  here.addEventListener('click', () => locate(here, move));
+  share?.addEventListener('click', async () => {
     try {
       // 文章も一緒に渡すと写真を受け取れないアプリがあるため、画像だけを渡す
       await navigator.share({ files: [file] });
-      if ($('postNote')) $('postNote').textContent = '共有画面に渡しました。送れたかどうかは、LINEのトーク画面で確かめてください。';
+      note.textContent = '共有画面に渡しました。送れたかどうかは、LINEのトーク画面で確かめてください。';
     } catch (e) {
       if (e.name === 'AbortError') return; // 送り先を選ばずに閉じた
       console.error(e);
-      if ($('postNote')) $('postNote').textContent = '共有画面を開けませんでした。「画像を保存」してから、LINEで送ってください。';
+      note.textContent = '共有画面を開けませんでした。「画像を保存」してから、LINEで送ってください。';
     }
   });
 }
