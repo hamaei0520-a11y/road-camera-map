@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#17324d">
+<title>ライブカメラ 泉北方面</title>
+<meta name="description" content="河内長野市・和泉市周辺の道路カメラ、渋滞・事故・規制、雨雲・積雪を地図で見られます。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ライブカメラ 泉北方面">
+<meta property="og:description" content="河内長野市・和泉市周辺の道路カメラ、渋滞・事故・規制、雨雲・積雪を地図で見られます。">
+<meta property="og:url" content="https://hamaei0520-a11y.github.io/road-camera-map/">
+<meta property="og:image" content="https://hamaei0520-a11y.github.io/road-camera-map/icon-large.png?v=3">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="900">
+<meta name="twitter:card" content="summary">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png?v=3">
+<link rel="apple-touch-icon" href="icon-192.png?v=3">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="道路情報の地図"></div>
+
+<header id="top">
+  <a id="warn" href="https://www.jma.go.jp/bosai/warning/#area_type=offices&area_code=270000&lang=ja" target="_blank" rel="noopener">警報・注意報を確認しています…</a>
+  <div id="filters" role="group" aria-label="地図に表示するもの"></div>
+</header>
+
+<div id="side">
+  <button id="btnLocate" type="button" aria-label="現在地へ移動">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5"/></svg>
+  </button>
+  <button id="btnList" type="button" aria-label="カメラの一覧">
+    <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+  </button>
+  <button id="btnInfo" type="button" aria-label="関連リンクと出典">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg>
+  </button>
+</div>
+
+<footer id="bottom">
+  <div id="sub"></div>
+  <nav id="modes" aria-label="地図の種類"></nav>
+</footer>
+
+<div id="shade" hidden></div>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div id="sheetHead">
+    <h2 id="sheetTitle"></h2>
+    <button id="sheetClose" type="button" aria-label="閉じる">×</button>
+  </div>
+  <div id="sheetBody"></div>
+</section>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/Leaflet.GoogleMutant.js"></script>
+<script src="config.js"></script>
+<script src="data.js"></script>
+<script src="traffic.js"></script>
+<script src="app.js"></script>
+<script src="post.js"></script>
+</body>
+</html>
