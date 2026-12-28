@@ -123,7 +123,7 @@ function setPlace(latlng) {
 
 function openPost(latlng) {
   const view = post.view || { center: map.getCenter(), zoom: map.getZoom() };
-  openSheet('写真を投稿しますか？', `
+  openSheet('', `
     <p class="lead post"><strong id="postName"></strong><span id="postNear"></span></p>
     <p class="note">場所がずれているときは、上の地図をタップし直してください。<button class="link" type="button" id="postHere">現在地に移動</button></p>
     <div class="btns">
@@ -131,6 +131,7 @@ function openPost(latlng) {
       <label class="btn main">写真を選ぶ<input type="file" accept="image/jpeg,image/png,image/webp"></label>
     </div>
     <p class="note">場所と日時を入れた画像を作り、次の画面でLINEやロゴチャなどで送り先を選択します。<br>スマホに写真を保存することはできますが、このサイトには写真を保存できません。</p>`);
+  $('sheetTitle').innerHTML = '<span class="plain">撮影した写真を確認した後に、送付先等を選択します。<strong>まだどこにも投稿されません。</strong></span>';
   $('shade').hidden = true; // 場所を直せるように、地図を操作できるままにする
   post.view = view;
   onSheetEnd = endPost;
@@ -422,9 +423,9 @@ function showResult(file, place, at, view, taken, now) {
     <div class="shot made"><img src="${url}" alt="${esc(`${place.title}の写真。場所と日時入り`)}"></div>
     ${warn ? `<p class="alert old">${esc(warn)}</p>` : ''}
     ${canShare ? '' : '<p class="alert">この端末のブラウザからは直接送れません。画像を保存して、LINEで送ってください。</p>'}
-    <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">LINEなどで送る</button>' : ''}${save}
+    <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">送付先を選択</button>' : ''}${save}
       <button class="btn" type="button" data-repost>選び直す</button></div>
-    <p class="note" id="postNote">人の顔や車のナンバーが写っていないか、送る前に確かめてください。</p>`);
+    ${canShare ? '<p class="note send" id="postNote">LINE以外にも、LoGoチャットやメールで送付先を選ぶことができます。</p>' : ''}`);
   keepPost(view);
   post.url = url;
   $('postShare')?.addEventListener('click', async () => {

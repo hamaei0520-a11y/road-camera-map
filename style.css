@@ -171,9 +171,12 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 /* 写真の投稿 */
 .postpin svg { display: block; width: 36px; height: 46px; fill: #e03131; stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
 .postpin circle { fill: #fff; stroke: none; }
-.lead.post { background: #fff0f0; color: var(--ink); }
-.lead.post strong { display: block; font-size: 18px; line-height: 1.4; }
-.lead.post span { font-size: 13px; color: var(--muted); }
+#sheetHead .plain { display: block; font-size: 12px; font-weight: 400; line-height: 1.55; color: var(--muted); }
+#sheetHead .plain strong { font-weight: 700; color: var(--ink); }
+.lead.post { padding: 5px 12px; background: #fff0f0; color: var(--ink); line-height: 1.35; }
+.lead.post strong { display: block; font-size: 16px; line-height: 1.35; }
+.lead.post span { font-size: 12px; color: var(--muted); }
+.note.send { font-size: 13px; }
 label.btn { position: relative; overflow: hidden; cursor: pointer; }
 label.btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 0; cursor: pointer; }
 label.btn:focus-within { outline: 3px solid #ffa94d; outline-offset: 2px; }
