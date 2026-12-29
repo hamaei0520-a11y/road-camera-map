@@ -65,6 +65,7 @@ function insideTown(y, x, rings) {
 }
 
 // 2市の町の境界（kyokai/市区町村コード.json。2020年国勢調査）で町名を決める。2市の外や、データを読めないときは null
+// 和泉市の尾井町（信太山の一帯）は、調査用の境界が小野町なども含むため、データから除いてある（国土地理院で調べる）
 async function addressFromFile(p) {
   const signal = AbortSignal.timeout(FILE_WAIT);
   const y = (p.lat - 34) * 1e5;
