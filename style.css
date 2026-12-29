@@ -106,6 +106,10 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 #trafficStatus.bad b { display: block; color: inherit; }
 #trafficStatus.rest { padding: 6px 10px; border-radius: 8px; background: #e7f5ff; color: #0b4a80; }
 #trafficStatus.rest b { color: inherit; }
+#sub .btn.two { flex-direction: column; gap: 0; padding: 0 6px; font-size: 12px; line-height: 1.25; }
+#sub .btn.two small { font-size: 11px; font-weight: 400; }
+#sub .seg { flex: none; }
+#sub .seg [data-overlay] { padding: 6px 8px; font-size: 12px; white-space: nowrap; }
 #trafficStatus .btn { flex: none; background: #fff; }
 
 /* 地図の印 */

@@ -287,13 +287,12 @@ async function selectMode(id, variant, toLatest = false) {
 function renderSub() {
   const mode = MODES[state.mode];
   if (state.mode === 'road') {
-    const links = `<a class="btn" data-jartic href="${esc(jarticUrl())}" target="_blank" rel="noopener">規制図（JARTIC）</a>
-      <a class="btn" data-yahoo href="${esc(yahooMapUrl())}" target="_blank" rel="noopener">みんなの投稿（Yahoo!）</a>`;
+    const links = `<a class="btn two" data-jartic href="${esc(jarticUrl())}" target="_blank" rel="noopener">規制図<small>JARTIC</small></a>
+      <a class="btn two" data-yahoo href="${esc(yahooMapUrl())}" target="_blank" rel="noopener">みんなの投稿<small>Yahoo!</small></a>`;
     if (CONFIG.tomtomApiKey && !trafficNote) {
       const toggle = (id, text) => `<button type="button" data-overlay="${id}" aria-pressed="${trafficOn[id] !== false}">${text}</button>`;
       $('sub').innerHTML = `<div class="row" id="trafficStatus" role="status" hidden></div>
-        <div class="row"><div class="seg">${toggle('flow', '渋滞')}${toggle('incident', '事故・規制')}</div></div>
-        <div class="row">${links}</div>
+        <div class="row"><div class="seg">${toggle('flow', '渋滞')}${toggle('incident', '事故・規制')}</div>${links}</div>
         ${trafficOn.flow !== false ? `<div class="row">${legend(FLOW_LEGEND)}</div>` : ''}`;
       showTrafficStatus();
       return;
