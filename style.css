@@ -106,10 +106,17 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 #trafficStatus.bad b { display: block; color: inherit; }
 #trafficStatus.rest { padding: 6px 10px; border-radius: 8px; background: #e7f5ff; color: #0b4a80; }
 #trafficStatus.rest b { color: inherit; }
-#sub .btn.two { flex-direction: column; gap: 0; padding: 0 6px; font-size: 12px; line-height: 1.25; }
+/* 道路の下の欄：右の2つは同じ幅にし、残りの幅を「渋滞」「事故・規制」に使う。画面が狭くても1列のまま */
+#sub .btn.two { flex: none; width: 86px; flex-direction: column; gap: 0; padding: 0; font-size: 12px; line-height: 1.25; }
 #sub .btn.two small { font-size: 11px; font-weight: 400; }
-#sub .seg { flex: none; }
-#sub .seg [data-overlay] { padding: 6px 8px; font-size: 12px; white-space: nowrap; }
+#sub .seg:has([data-overlay]) { flex: 1; }
+#sub .seg [data-overlay] { flex: 1 1 auto; min-height: 38px; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
+@media (max-width: 374px) { #sub .seg [data-overlay] { font-size: 12px; } }
+@media (max-width: 345px) {
+  #sub .btn.two { width: 70px; font-size: 10.5px; }
+  #sub .btn.two small { font-size: 10px; }
+  #sub .seg [data-overlay] { padding: 6px 2px; font-size: 11px; }
+}
 #trafficStatus .btn { flex: none; background: #fff; }
 
 /* 地図の印 */
