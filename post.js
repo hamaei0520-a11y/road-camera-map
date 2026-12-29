@@ -22,6 +22,8 @@ const coordText = (p) => `北緯${p.lat.toFixed(4)} 東経${p.lng.toFixed(4)}`;
 // 「〇番地」の地区は、多くの番地が同じ1点に登録されていて選べないので、町名までにする
 const BANCHI_CITIES = ['27216', '27219'];
 const BANCHI_MAX = 100; // これより遠いものは出さない（m）
+const NEAR_MAX = 70; // 国土地理院の住所検索が使えないとき、町名も代表地点から決めてよい距離（m）
+const GSI_WAIT = 4000; // 住所検索の返事をこれだけ待っても来なければ、代表地点で調べる（ミリ秒）
 const banchiFiles = new Map();
 function loadBanchi(code, signal) {
   if (!banchiFiles.has(code)) {
@@ -52,7 +54,30 @@ async function banchiOf(code, town, p, signal) {
   }
 }
 
+// 国土地理院の住所検索が使えないときの予備。2市の代表地点のうち、いちばん近いものの町名と番を使う。近くになければ null
+async function addressNear(p) {
+  let best = { d: Infinity };
+  await Promise.all(BANCHI_CITIES.map(async (code) => {
+    try {
+      const towns = await loadBanchi(code, AbortSignal.timeout(8000));
+      for (const [town, list] of Object.entries(towns)) {
+        for (let i = 0; i < list.length; i += 3) {
+          const d = map.distance(p, [34 + list[i + 1] / 1e5, 135 + list[i + 2] / 1e5]);
+          if (d < best.d) best = { d, text: `${MUNI[code]}${town}${list[i]}番付近` };
+        }
+      }
+    } catch (e) { console.error(e); }
+  }));
+  return best.d <= NEAR_MAX ? { text: best.text, banchi: true } : null;
+}
+
 async function addressOf(p) {
+  const gsi = addressFromGsi(p);
+  return await Promise.race([gsi, wait(GSI_WAIT)]) || await addressNear(p) || await gsi || { text: '', failed: true };
+}
+
+// 国土地理院の住所検索で調べる。検索が使えなければ null
+async function addressFromGsi(p) {
   const url = 'https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?'
     + new URLSearchParams({ lat: p.lat.toFixed(6), lon: p.lng.toFixed(6) });
   const signal = AbortSignal.timeout(8000);
@@ -68,7 +93,7 @@ async function addressOf(p) {
       return { text: city + town + banchi, banchi: Boolean(banchi) };
     } catch { /* もう一度試す */ }
   }
-  return { text: '' }; // 住所が分からないときは座標で示す
+  return null;
 }
 
 // いちばん近い目印（地点・カメラ）からの方角と距離
@@ -115,7 +140,7 @@ function setPlace(latlng) {
   post.place = placeOf(at).then((place) => {
     if (token === post.token && $('postName')) {
       $('postName').textContent = place.title;
-      $('postNear').textContent = place.landmark;
+      $('postNear').textContent = place.landmark + (place.failed ? '（住所検索が応答しないため、住所は出せません）' : '');
     }
     return place;
   });
@@ -124,8 +149,8 @@ function setPlace(latlng) {
 // 画像と画面に出す、場所の名前。住所が分からないときは、目印と座標で示す
 async function placeOf(at) {
   const landmark = landmarkOf(at);
-  const { text: address, banchi } = await addressOf(at);
-  return address ? { title: address, landmark, banchi } : { title: landmark || coordText(at), landmark: landmark && coordText(at) };
+  const { text: address, banchi, failed } = await addressOf(at);
+  return address ? { title: address, landmark, banchi } : { title: landmark || coordText(at), landmark: landmark && coordText(at), failed };
 }
 
 function openPost(latlng) {
