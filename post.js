@@ -22,26 +22,25 @@ const coordText = (p) => `北緯${p.lat.toFixed(4)} 東経${p.lng.toFixed(4)}`;
 // 「〇番地」の地区は、多くの番地が同じ1点に登録されていて選べないので、町名までにする
 const BANCHI_CITIES = ['27216', '27219'];
 const BANCHI_MAX = 100; // これより遠いものは出さない（m）
-const NEAR_MAX = 70; // 国土地理院の住所検索が使えないとき、町名も代表地点から決めてよい距離（m）
-const GSI_WAIT = 4000; // 住所検索の返事をこれだけ待っても来なければ、代表地点で調べる（ミリ秒）
-const banchiFiles = new Map();
-function loadBanchi(code, signal) {
-  if (!banchiFiles.has(code)) {
-    const job = fetch(`banchi/${code}.json`, { signal }).then((res) => {
+const GSI_WAIT = 4000; // 住所検索の返事をこれだけ待っても来なければ、サイト内の町の境界で調べる（ミリ秒）
+const placeFiles = new Map();
+function loadPlaceFile(path, signal) {
+  if (!placeFiles.has(path)) {
+    const job = fetch(path, { signal }).then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json();
     });
-    job.catch(() => banchiFiles.delete(code)); // 失敗したら、次のときに読み直す
-    banchiFiles.set(code, job);
+    job.catch(() => placeFiles.delete(path)); // 失敗したら、次のときに読み直す
+    placeFiles.set(path, job);
   }
-  return banchiFiles.get(code);
+  return placeFiles.get(path);
 }
 
 // 同じ町の中で、いちばん近い代表地点の番。近くになければ空
 async function banchiOf(code, town, p, signal) {
   if (!town || !BANCHI_CITIES.includes(code)) return '';
   try {
-    const list = (await loadBanchi(code, signal))[town] || [];
+    const list = (await loadPlaceFile(`banchi/${code}.json`, signal))[town] || [];
     let best = { d: Infinity };
     for (let i = 0; i < list.length; i += 3) {
       const d = map.distance(p, [34 + list[i + 1] / 1e5, 135 + list[i + 2] / 1e5]);
@@ -54,21 +53,34 @@ async function banchiOf(code, town, p, signal) {
   }
 }
 
-// 国土地理院の住所検索が使えないときの予備。2市の代表地点のうち、いちばん近いものの町名と番を使う。近くになければ null
+// 点が、町の境界の内側にあるか。rings は [緯度, 経度, 緯度, 経度, …]（34度・135度からの差の10万倍）の輪の並び
+function insideTown(y, x, rings) {
+  let inside = false;
+  for (const r of rings) {
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      if ((r[i] > y) !== (r[j] > y) && x < (r[j + 1] - r[i + 1]) * (y - r[i]) / (r[j] - r[i]) + r[i + 1]) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// 国土地理院の住所検索が使えないときの予備。2市の町の境界（kyokai/市区町村コード.json。2020年国勢調査）で町名を決める。2市の外は null
 async function addressNear(p) {
-  let best = { d: Infinity };
-  await Promise.all(BANCHI_CITIES.map(async (code) => {
+  const signal = AbortSignal.timeout(8000);
+  const y = (p.lat - 34) * 1e5;
+  const x = (p.lng - 135) * 1e5;
+  const found = await Promise.all(BANCHI_CITIES.map(async (code) => {
     try {
-      const towns = await loadBanchi(code, AbortSignal.timeout(8000));
-      for (const [town, list] of Object.entries(towns)) {
-        for (let i = 0; i < list.length; i += 3) {
-          const d = map.distance(p, [34 + list[i + 1] / 1e5, 135 + list[i + 2] / 1e5]);
-          if (d < best.d) best = { d, text: `${MUNI[code]}${town}${list[i]}番付近` };
-        }
-      }
-    } catch (e) { console.error(e); }
+      const town = (await loadPlaceFile(`kyokai/${code}.json`, signal)).find(([, ...rings]) => insideTown(y, x, rings))?.[0];
+      if (!town) return null;
+      const banchi = await banchiOf(code, town, p, signal);
+      return { text: MUNI[code] + town + banchi, banchi: Boolean(banchi), kyokai: true };
+    } catch (e) {
+      console.error(e);
+      return null;
+    }
   }));
-  return best.d <= NEAR_MAX ? { text: best.text, banchi: true } : null;
+  return found.find(Boolean) || null;
 }
 
 async function addressOf(p) {
@@ -149,8 +161,8 @@ function setPlace(latlng) {
 // 画像と画面に出す、場所の名前。住所が分からないときは、目印と座標で示す
 async function placeOf(at) {
   const landmark = landmarkOf(at);
-  const { text: address, banchi, failed } = await addressOf(at);
-  return address ? { title: address, landmark, banchi } : { title: landmark || coordText(at), landmark: landmark && coordText(at), failed };
+  const { text: address, banchi, kyokai, failed } = await addressOf(at);
+  return address ? { title: address, landmark, banchi, kyokai } : { title: landmark || coordText(at), landmark: landmark && coordText(at), failed };
 }
 
 function openPost(latlng) {
@@ -393,7 +405,7 @@ async function buildImage(photo, place, timeText, at) {
   const ctx = canvas.getContext('2d');
   const shot = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
   const [date, time] = shot ? [`${shot[1]} 撮影`, shot[2]] : [timeText, ''];
-  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省');
+  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（）を加工e-Stat');
 
   const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
   const room = W - PAD * 2 - 60 - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
@@ -428,7 +440,7 @@ async function buildImage(photo, place, timeText, at) {
   else ctx.fillRect(pw, nearH, W - pw, GAP);
   await Promise.all([
     drawMiniMap(ctx, maps[0], at, []),
-    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : [])]),
+    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : [])]),
   ]);
 
   const middle = ph + textH / 2;
