@@ -137,7 +137,7 @@ function openPost(latlng) {
       <label class="btn main">写真を選ぶ<input type="file" accept="image/jpeg,image/png,image/webp"></label>
     </div>
     <p class="note">画像確定後に、LINEやロゴチャ等で送付先を選択します。</p>`);
-  $('sheetTitle').innerHTML = '<span class="plain">撮影した写真を確認した後に、送付先等を選択します。<strong>まだどこにも投稿されません。</strong></span>';
+  $('sheetTitle').innerHTML = '<span class="plain">撮影した写真を確認した後に、送付先等を選択します。まだどこにも投稿されません。</span>';
   $('shade').hidden = true; // 場所を直せるように、地図を操作できるままにする
   post.view = view;
   onSheetEnd = endPost;
@@ -482,7 +482,7 @@ function showResult(shot, made, place, at, view) {
     <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">送付先を選択</button>' : ''}<a class="btn ${canShare ? '' : 'main'}" id="madeSave" download="${esc(shot.name)}">画像を保存</a>
       <button class="btn" type="button" data-repost>選び直す</button></div>
     <p class="note send" id="postNote">${canShare ? SHARE_NOTE : ''}</p>`);
-  $('sheetTitle').innerHTML = '<span class="ask">場所がずれているときは地図をタップしてください。</span><button class="link" type="button" id="madeHere">現在地に移動</button>';
+  $('sheetTitle').innerHTML = '<span class="ask">場所がずれているときは地図の部分をタップしてください。</span><button class="link" type="button" id="madeHere">現在地に移動</button>';
   keepPost(view);
   const [img, tap, busy, share, save, note, here] = ['madeImg', 'madeTap', 'madeBusy', 'postShare', 'madeSave', 'postNote', 'madeHere'].map($);
 
