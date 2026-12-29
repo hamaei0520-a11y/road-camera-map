@@ -103,6 +103,8 @@ function showIncident(kinds, p, maybe) {
     ['内容', [...new Set(kinds.map((k) => k.text || INCIDENTS[k.id][1]))].join('、')],
     ['期間', from || to ? `${from || '不明'} 〜 ${to || '終了時刻は未定'}` : ''],
     ['遅れ', p.delay >= 60 ? `約${Math.round(p.delay / 60)}分` : ''],
+    ['ID', CHECK_CLOSURES ? p.id || '取得できません' : ''],
+    ['確度', CHECK_CLOSURES ? p.probability_of_occurrence || '不明' : ''],
   ].filter((x) => x[1]);
   openSheet(maybe ? '通行止めの可能性（推定）' : INCIDENTS[kinds[0].id][1], `${maybe ? '<p class="alert old">車の流れからの推定です。実際には通行できる場合や、すでに解除されている場合があります。</p>' : ''}<dl class="info">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <p class="note">情報が古い可能性があります。通る前にJARTICでも確かめてください。</p>

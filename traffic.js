@@ -119,16 +119,24 @@ function incidentKinds(props) {
 // ---------- 古い通行止めの見分け ----------
 // TomTomは、車の流れから推定した通行止め（probable）を、解除された後も終了時刻なしで配信し続けることがある
 const HIDE_HOURS = 24; // これより古い推定の通行止めは、表示しない
+// URLに ?check=1 を付けて開いたときだけ、消している通行止めも灰色で出し、IDを確かめられるようにする
+const CHECK_CLOSURES = new URLSearchParams(location.search).has('check');
+// IDは、使うときだけ取り寄せる
+const NEED_ID = CHECK_CLOSURES || (window.CLEARED_CLOSURES || []).some((c) => c.id);
 
 // 通行止めの扱いを返す（'show'：表示、'maybe'：推定として灰色で表示、'hide'：表示しない）。points は [緯度, 経度] の一覧
 function closureState(props, points) {
   const start = Date.parse(props.start_time);
-  // 解除を確認した区間（data.js）。確認した時刻より後に始まった通行止めは表示する
-  const cleared = (window.CLEARED_CLOSURES || []).some(({ box: [south, west, north, east], checked }) => (
-    start <= Date.parse(checked) && points.some(([lat, lng]) => lat >= south && lat <= north && lng >= west && lng <= east)));
-  if (cleared) return 'hide';
+  const hidden = CHECK_CLOSURES ? 'maybe' : 'hide';
+  // 解除を確認したもの（data.js）。ID が合う1件だけを消す。確認した時刻より後に始まった通行止めは表示する
+  const cleared = (window.CLEARED_CLOSURES || []).some(({ id, box, checked }) => {
+    if (id) return id === props.id && !(start > Date.parse(checked));
+    const [south, west, north, east] = box;
+    return start <= Date.parse(checked) && points.some(([lat, lng]) => lat >= south && lat <= north && lng >= west && lng <= east);
+  });
+  if (cleared) return hidden;
   if (props.end_time || props.probability_of_occurrence !== 'probable') return 'show';
-  return Date.now() - start >= HIDE_HOURS * 3600000 ? 'hide' : 'maybe';
+  return Date.now() - start >= HIDE_HOURS * 3600000 ? hidden : 'maybe';
 }
 
 // ---------- TomTomのベクタータイルを読み込んで描く層（共通部分） ----------
@@ -199,7 +207,7 @@ const IncidentLayer = TomTomLayer.extend({
   _path: 'incidents',
   _query: {
     language: 'ja-JP', categoryFilter: Object.keys(INCIDENTS).join(','),
-    tags: 'icon_category,magnitude_of_delay,road_category,description,delay,start_time,end_time,probability_of_occurrence',
+    tags: `${NEED_ID ? 'id,' : ''}icon_category,magnitude_of_delay,road_category,description,delay,start_time,end_time,probability_of_occurrence`,
   },
 
   initialize(key, onOpen, onError) {
