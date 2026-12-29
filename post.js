@@ -22,7 +22,7 @@ const coordText = (p) => `北緯${p.lat.toFixed(4)} 東経${p.lng.toFixed(4)}`;
 // 「〇番地」の地区は、多くの番地が同じ1点に登録されていて選べないので、町名までにする
 const BANCHI_CITIES = ['27216', '27219'];
 const BANCHI_MAX = 100; // これより遠いものは出さない（m）
-const GSI_WAIT = 4000; // 住所検索の返事をこれだけ待っても来なければ、サイト内の町の境界で調べる（ミリ秒）
+const FILE_WAIT = 4000; // サイト内の住所データを、これだけ待っても読めなければ国土地理院で調べる（ミリ秒）
 const placeFiles = new Map();
 function loadPlaceFile(path, signal) {
   if (!placeFiles.has(path)) {
@@ -64,9 +64,9 @@ function insideTown(y, x, rings) {
   return inside;
 }
 
-// 国土地理院の住所検索が使えないときの予備。2市の町の境界（kyokai/市区町村コード.json。2020年国勢調査）で町名を決める。2市の外は null
-async function addressNear(p) {
-  const signal = AbortSignal.timeout(8000);
+// 2市の町の境界（kyokai/市区町村コード.json。2020年国勢調査）で町名を決める。2市の外や、データを読めないときは null
+async function addressFromFile(p) {
+  const signal = AbortSignal.timeout(FILE_WAIT);
   const y = (p.lat - 34) * 1e5;
   const x = (p.lng - 135) * 1e5;
   const found = await Promise.all(BANCHI_CITIES.map(async (code) => {
@@ -83,9 +83,9 @@ async function addressNear(p) {
   return found.find(Boolean) || null;
 }
 
+// サイト内のデータを先に使う（速く、座標を外に送らない）。決まらないときだけ、国土地理院で調べる
 async function addressOf(p) {
-  const gsi = addressFromGsi(p);
-  return await Promise.race([gsi, wait(GSI_WAIT)]) || await addressNear(p) || await gsi || { text: '', failed: true };
+  return await addressFromFile(p) || await addressFromGsi(p) || { text: '', failed: true };
 }
 
 // 国土地理院の住所検索で調べる。検索が使えなければ null
