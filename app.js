@@ -183,6 +183,16 @@ const googleTrafficUrl = () => {
   });
 };
 
+// Yahoo!の災害マップ（みんなの投稿）を、いま見ている範囲で開く。
+// Yahoo!の地図は、同じ広さを表す拡大率の数字が、このサイトより1小さい
+const yahooMapUrl = () => {
+  const c = map.getCenter();
+  return 'https://weather-report.yahoo.co.jp/map/?' + new URLSearchParams({
+    lat: c.lat.toFixed(5), lon: c.lng.toFixed(5), z: Math.round(map.getZoom()) - 1,
+    popup: 'on', dosha: 'on', flood: 'on', hazard: 'off', evac: 'on', p_all: 'on', p_report_type: 'flood_disaster',
+  });
+};
+
 // ---------- 地図の種類 ----------
 const legend = (items) => `<div class="legend">${items.map(([c, t]) => `<span style="--c:${c}">${t}</span>`).join('')}</div>`;
 const RAIN_LEGEND = [['#A0D2FF', '1mm'], ['#218CFF', '5'], ['#0041FF', '10'], ['#FAF500', '20'], ['#FF9900', '30'], ['#FF2800', '50'], ['#B40068', '80〜']];
@@ -277,18 +287,20 @@ async function selectMode(id, variant, toLatest = false) {
 function renderSub() {
   const mode = MODES[state.mode];
   if (state.mode === 'road') {
-    const jartic = `<a class="btn" data-jartic href="${esc(jarticUrl())}" target="_blank" rel="noopener">規制図（JARTIC）</a>`;
+    const links = `<a class="btn" data-jartic href="${esc(jarticUrl())}" target="_blank" rel="noopener">規制図（JARTIC）</a>
+      <a class="btn" data-yahoo href="${esc(yahooMapUrl())}" target="_blank" rel="noopener">みんなの投稿（Yahoo!）</a>`;
     if (CONFIG.tomtomApiKey && !trafficNote) {
       const toggle = (id, text) => `<button type="button" data-overlay="${id}" aria-pressed="${trafficOn[id] !== false}">${text}</button>`;
       $('sub').innerHTML = `<div class="row" id="trafficStatus" role="status" hidden></div>
-        <div class="row"><div class="seg">${toggle('flow', '渋滞')}${toggle('incident', '事故・規制')}</div>${jartic}</div>
+        <div class="row"><div class="seg">${toggle('flow', '渋滞')}${toggle('incident', '事故・規制')}</div></div>
+        <div class="row">${links}</div>
         ${trafficOn.flow !== false ? `<div class="row">${legend(FLOW_LEGEND)}</div>` : ''}`;
       showTrafficStatus();
       return;
     }
     const note = trafficNote || googleNote;
     const google = googleReady ? '' : `<a class="btn main" data-traffic href="${esc(googleTrafficUrl())}" target="_blank" rel="noopener">渋滞・事故（Googleマップ）</a>`;
-    $('sub').innerHTML = `${note ? `<div class="row note">${esc(note)}</div>` : ''}<div class="row">${google}${jartic}</div>`;
+    $('sub').innerHTML = `${note ? `<div class="row note">${esc(note)}</div>` : ''}${google ? `<div class="row">${google}</div>` : ''}<div class="row">${links}</div>`;
     return;
   }
   if (!mode.frames) { $('sub').innerHTML = ''; return; }
@@ -343,6 +355,7 @@ $('sub').addEventListener('click', (e) => {
     renderSub();
   } else if ('traffic' in t.dataset) t.href = googleTrafficUrl(); // いま見ている場所で開く
   else if ('jartic' in t.dataset) t.href = jarticUrl();
+  else if ('yahoo' in t.dataset) t.href = yahooMapUrl();
 });
 let timeTimer;
 $('sub').addEventListener('input', (e) => {
