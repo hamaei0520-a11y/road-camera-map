@@ -589,12 +589,14 @@ const LINKS = [
   ['和泉市 河川カメラ', 'http://153.142.34.140/BO-SAI/camera/', '暗号化されていない（http）ページです'],
 ];
 $('btnInfo').addEventListener('click', () => {
-  openSheet('関連リンクと出典', `<ul class="links">${LINKS.map(([n, u, d]) =>
+  openSheet('関連リンクと出典', `<section class="howto"><h3>写真を送るには</h3>
+    <p>地図の印のない所をタップするか、右上の現在地のボタンを押すと、その場所と日時を入れた写真が作成されます。</p>
+    <p>その後、LINEやLoGoチャットなどで送信先を指定すると、作成された画像を送付できます。</p>
+    <p>なお、撮影した写真が勝手に保存されたり投稿されることはありません。</p></section>
+    <ul class="links">${LINKS.map(([n, u, d]) =>
     `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}<small>${esc(d)}</small></a></li>`).join('')}</ul>
     <h3>渋滞・規制の時刻</h3>
     <p class="note">「14:05 に取得」は、このサイトが情報を受け取った時刻です。道路の状況を調べた時刻ではありません。開いている間は5分ごとに更新し、30分ほど操作がないと更新を休みます。</p>
-    <h3>写真を送るには</h3>
-    <p class="note">地図の印のない所をタップするか、右上の現在地のボタンを押すと、その場所と日時を入れた写真を作り、LINEなどで送れます。写真はこのサイトに保存されません。</p>
     <h3>出典</h3>
     <p class="note">地図、住所：国土地理院／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>

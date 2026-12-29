@@ -175,6 +175,11 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .info { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 8px 0; }
 .info dt { color: var(--muted); }
 .info dd { margin: 0; font-weight: 600; }
+/* 「関連リンクと出典」の一番上に出す、写真の送り方 */
+.howto { margin: 4px 0 10px; padding: 14px 16px; border: 2px solid var(--navy); border-radius: 10px; background: #eef4fa; }
+#sheetBody .howto h3 { margin: 0 0 8px; color: var(--navy); font-size: 19px; }
+.howto p { margin: 0; font-size: 16px; line-height: 1.6; }
+.howto p + p { margin-top: 8px; }
 .links { list-style: none; margin: 0; padding: 0; }
 .links a { display: block; padding: 11px 0; border-bottom: 1px solid var(--line); color: #1259a0; }
 .links small { display: block; color: var(--muted); }
