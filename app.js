@@ -613,7 +613,7 @@ $('btnLocate').addEventListener('click', () => {
     if (me) me.setLatLng(p);
     else me = L.marker(p, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16] }), interactive: false }).addTo(map);
     if (!$('sheet').hidden) return; // 待つ間に開いた画面を、消さないようにする
-    map.setView(p, 13, { animate: false }); // 写真の画面を閉じると、この見え方に戻る
+    map.setView(p, Math.max(map.getZoom(), LOCATE_ZOOM), { animate: false }); // 写真の画面を閉じると、この見え方に戻る
     openPost(L.latLng(p));
     $('postHere').textContent = `現在地に移動（誤差 約${Math.round(coords.accuracy)}m）`;
   }, (err) => {

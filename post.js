@@ -10,6 +10,7 @@ const MUNI = Object.fromEntries(`27100大阪市 27102大阪市都島区 27103大
   .split(/\s+/).map((x) => [x.slice(0, 5), x.slice(5)]));
 
 const POST_ZOOM = 15; // 場所を選ぶときの、画面の地図の拡大率
+const LOCATE_ZOOM = 17; // 現在地へ移動するときの拡大率。すでにこれより拡大していれば、そのまま動かす
 // 送る画像に入れる2枚の地図。scale は、地名が読めるように引き伸ばす倍率
 const IMAGE_MAPS = { near: { zoom: 18, scale: 1.5 }, wide: { zoom: 16, scale: 1.45 } };
 const post = { pin: null, at: null, place: null, view: null, token: 0, url: null };
@@ -147,8 +148,8 @@ function openPost(latlng) {
 }
 
 // シートに隠れない位置に、選んだ場所を出す
-function showAboveSheet(latlng) {
-  const zoom = Math.max(map.getZoom(), POST_ZOOM);
+function showAboveSheet(latlng, least = POST_ZOOM) {
+  const zoom = Math.max(map.getZoom(), least);
   const size = map.getSize();
   const middle = ($('filters').getBoundingClientRect().bottom + $('sheet').getBoundingClientRect().top) / 2;
   map.setView(map.unproject(map.project(latlng, zoom).add([0, size.y / 2 - middle]), zoom), zoom);
@@ -180,7 +181,7 @@ function locate(button, move) {
   { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 });
 }
 $('sheetBody').addEventListener('click', (e) => {
-  if (e.target.id === 'postHere') locate(e.target, (p) => { setPlace(p); showAboveSheet(p); });
+  if (e.target.id === 'postHere') locate(e.target, (p) => { setPlace(p); showAboveSheet(p, LOCATE_ZOOM); });
 });
 
 // ---------- 2. 写真の撮影日時 ----------
