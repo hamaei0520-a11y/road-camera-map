@@ -180,6 +180,7 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 #sheetBody .howto h3 { margin: 0 0 8px; color: var(--navy); font-size: 19px; }
 .howto p { margin: 0; font-size: 16px; line-height: 1.6; }
 .howto p + p { margin-top: 8px; }
+.howto svg { width: 1.25em; height: 1.25em; margin: 0 1px; vertical-align: -0.25em; fill: none; stroke: var(--navy); stroke-width: 2; stroke-linecap: round; }
 .links { list-style: none; margin: 0; padding: 0; }
 .links a { display: block; padding: 11px 0; border-bottom: 1px solid var(--line); color: #1259a0; }
 .links small { display: block; color: var(--muted); }
