@@ -183,7 +183,7 @@ const googleTrafficUrl = () => {
   });
 };
 
-// Yahoo!の災害マップ（みんなの投稿）を、いま見ている範囲で開く。
+// Yahoo!の災害マップ（災害投稿情報）を、いま見ている範囲で開く。
 // Yahoo!の地図は、同じ広さを表す拡大率の数字が、このサイトより1小さい
 const yahooMapUrl = () => {
   const c = map.getCenter();
@@ -288,7 +288,7 @@ function renderSub() {
   const mode = MODES[state.mode];
   if (state.mode === 'road') {
     const links = `<a class="btn two" data-jartic href="${esc(jarticUrl())}" target="_blank" rel="noopener">規制図<small>JARTIC</small></a>
-      <a class="btn two" data-yahoo href="${esc(yahooMapUrl())}" target="_blank" rel="noopener">みんなの投稿<small>Yahoo!</small></a>`;
+      <a class="btn two" data-yahoo href="${esc(yahooMapUrl())}" target="_blank" rel="noopener">災害投稿情報<small>Yahoo!</small></a>`;
     if (CONFIG.tomtomApiKey && !trafficNote) {
       const toggle = (id, text) => `<button type="button" data-overlay="${id}" aria-pressed="${trafficOn[id] !== false}">${text}</button>`;
       $('sub').innerHTML = `<div class="row" id="trafficStatus" role="status" hidden></div>
