@@ -112,15 +112,31 @@ async function addressFromGsi(p) {
 // 目印からの方角と距離。目印は meyasu.js から選び、近くになければ（2市の外など）地点・カメラを使う
 const NEAR_LIMIT = 3000; // これより遠い目印は使わない（m）
 const NEAR_BESIDE = 100; // これより近い目印があれば、その中から選び「〇〇 付近」と出す（m）
-const NEAR_SAME = 500; // いちばん近い目印との差がこれ以内なら「距離があまり変わらない」とみなし、組の番号が小さいほうを使う（m）
+const NEAR_SAME = 200; // いちばん近い目印との差がこれ以内なら「距離があまり変わらない」とみなし、組の番号が小さいほうを使う（m）
 // meyasu.js を読めなかったときも、写真の機能は止めない（地点・カメラを目印に使う）
-const MARKS = Object.entries(typeof LANDMARKS === 'undefined' ? {} : LANDMARKS).flatMap(([rank, list]) => list.map(([name, lat, lng]) => ({ rank: Number(rank), name, lat, lng })));
+const MARKS = Object.entries(typeof LANDMARKS === 'undefined' ? {} : LANDMARKS).flatMap(([rank, list]) => list.map(([name, lat, lng, road]) => ({ rank: Number(rank), name, lat, lng, road })));
+const GAIKAN_WIDTH = 30; // 国道170号（大阪外環状線）の中心の線からこの距離までを「道の上」とみなす（m）。道幅と、現在地のずれの分
+const OFF_ROAD_RANK = 4; // "外環" と書いた所を、道の上にいないときに扱う組（いちばん後）
+function onGaikan(p) {
+  const east = 111320 * Math.cos(p.lat * Math.PI / 180);
+  const far = ([lat, lng], [lat2, lng2]) => { // 選んだ場所から、線の1区切りまでの距離
+    const x = (lng - p.lng) * east;
+    const y = (lat - p.lat) * 110950;
+    const dx = (lng2 - lng) * east;
+    const dy = (lat2 - lat) * 110950;
+    const t = Math.max(0, Math.min(1, -(x * dx + y * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x + t * dx, y + t * dy);
+  };
+  return (typeof GAIKAN === 'undefined' ? [] : GAIKAN).some((line) => line.some((a, i) => i && far(line[i - 1], a) <= GAIKAN_WIDTH));
+}
 function nearMark(p) {
   const near = (list) => list.map((c) => ({ c, d: map.distance(p, [c.lat, c.lng]) })).filter((x) => x.d <= NEAR_LIMIT).sort((a, b) => a.d - b.d);
   const marks = near(MARKS);
   if (!marks.length) return near([...SPOTS, ...CAMERAS].filter((c) => c.lat != null))[0];
+  const onRoad = onGaikan(p);
+  const rank = ({ c }) => (c.road && !onRoad ? OFF_ROAD_RANK : c.rank);
   const beside = marks.filter((x) => x.d < NEAR_BESIDE);
-  return (beside.length ? beside : marks.filter((x) => x.d <= marks[0].d + NEAR_SAME)).sort((a, b) => a.c.rank - b.c.rank || a.d - b.d)[0];
+  return (beside.length ? beside : marks.filter((x) => x.d <= marks[0].d + NEAR_SAME)).sort((a, b) => rank(a) - rank(b) || a.d - b.d)[0];
 }
 function landmarkOf(p) {
   const near = nearMark(p);
