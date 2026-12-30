@@ -1,4 +1,4 @@
-/* 水滴のように、下の地図が透けるボタン（「3D表示へ」と「元の地図へ」で使う） */
+/* 水滴のように、下の地図が透けるボタン（「3D表示へ」で使う） */
 .mizu {
   position: relative; isolation: isolate; overflow: hidden; flex: none; display: flex; align-items: center; justify-content: center;
   min-height: 40px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .95); border-radius: 20px;
