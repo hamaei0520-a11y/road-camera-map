@@ -427,7 +427,7 @@ async function buildImage(photo, place, timeText, at) {
   const ctx = canvas.getContext('2d');
   const shot = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
   const [date, time] = shot ? [`${shot[1]} 撮影`, shot[2]] : [timeText, ''];
-  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH河内長野市「」図');
+  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH河内長野市オープンデータ「」図');
 
   const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
   const room = W - PAD * 2 - 60 - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
@@ -467,7 +467,7 @@ async function buildImage(photo, place, timeText, at) {
   else ctx.fillRect(pw, nearH, W - pw, GAP);
   await Promise.all([
     drawMiniMap(ctx, maps[0], at, []),
-    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市「地番図データ」を加工'] : [])]),
+    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市オープンデータ「地番図データ」を加工'] : [])]),
   ]);
 
   const middle = ph + textH / 2;

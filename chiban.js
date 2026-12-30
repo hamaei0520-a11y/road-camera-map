@@ -170,7 +170,7 @@ async function chibanOf(p, limit = 5000) {
 
 // ---------- 地図に重ねる ----------
 const ChibanLayer = L.Layer.extend({
-  options: { pane: 'chiban', attribution: '地番図：河内長野市のデータを加工' },
+  options: { pane: 'chiban', attribution: '地番図：河内長野市オープンデータを加工' },
 
   initialize(onStatus) { this._onStatus = onStatus; },
   onAdd(at) {
