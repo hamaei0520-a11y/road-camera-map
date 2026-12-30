@@ -73,7 +73,8 @@ const road = (list) => ({
     geometry: item.lines ? { type: 'MultiLineString', coordinates: item.lines.map((l) => l.map(([y, x]) => [x, y])) } : { type: 'Point', coordinates: [item.lng, item.lat] },
   })),
 });
-const from = new URLSearchParams(location.hash.slice(1) || location.search); // #lat=&lng=&z= で、見る場所を受け取る。z は本体の地図の拡大率（3Dの地図より1大きい）
+const EKIMAE = 'lat=34.4512&lng=135.5731&z=17'; // 場所の指定がないとき（URLだけで開いたとき）は、建物が見える河内長野駅前から始める
+const from = new URLSearchParams(location.hash.slice(1) || location.search.slice(1) || EKIMAE); // #lat=&lng=&z= で、見る場所を受け取る。z は本体の地図の拡大率（3Dの地図より1大きい）
 const AREA = [[135.2, 34.2], [135.85, 34.65]]; // 3Dで見られる範囲（西南の端と東北の端）
 const [lng0, lat0] = [Number(from.get('lng')), Number(from.get('lat'))];
 const inArea = lng0 > AREA[0][0] && lng0 < AREA[1][0] && lat0 > AREA[0][1] && lat0 < AREA[1][1]; // 範囲の外から来たときは、河内長野市を開く
@@ -209,6 +210,7 @@ map.on('click', (e) => {
     ? `<b>大雨で通行止めになる区間</b>${esc(item.road)}<br>${esc(item.from)}〜${esc(item.to)}<br>基準：${esc(item.rule)}<br>いま通行止めという意味ではありません。`
     : `<b>冠水想定箇所</b>${esc(item.name)}<br>${esc(item.road)}`).addTo(map);
 });
+map.once('load', () => { try { localStorage.setItem('seen3d', Date.now()); } catch { /* 残せなくても続ける */ } }); // 最近見た人には、本体で通信量の注意を出さない
 for (const when of ['moveend', 'load']) map.on(when, () => { updateLots(); updateBuildings(); });
 map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // 出典は「i」を押すと出る
 map.on('error', (e) => console.error('地図のエラー', e.error?.message || e));
