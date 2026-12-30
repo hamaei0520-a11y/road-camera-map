@@ -109,13 +109,24 @@ async function addressFromGsi(p) {
   return null;
 }
 
-// いちばん近い目印（地点・カメラ）からの方角と距離
+// 目印からの方角と距離。目印は meyasu.js から選び、近くになければ（2市の外など）地点・カメラを使う
+const NEAR_LIMIT = 3000; // これより遠い目印は使わない（m）
+const NEAR_BESIDE = 100; // これより近い目印があれば、その中から選び「〇〇 付近」と出す（m）
+const NEAR_SAME = 500; // いちばん近い目印との差がこれ以内なら「距離があまり変わらない」とみなし、組の番号が小さいほうを使う（m）
+// meyasu.js を読めなかったときも、写真の機能は止めない（地点・カメラを目印に使う）
+const MARKS = Object.entries(typeof LANDMARKS === 'undefined' ? {} : LANDMARKS).flatMap(([rank, list]) => list.map(([name, lat, lng]) => ({ rank: Number(rank), name, lat, lng })));
+function nearMark(p) {
+  const near = (list) => list.map((c) => ({ c, d: map.distance(p, [c.lat, c.lng]) })).filter((x) => x.d <= NEAR_LIMIT).sort((a, b) => a.d - b.d);
+  const marks = near(MARKS);
+  if (!marks.length) return near([...SPOTS, ...CAMERAS].filter((c) => c.lat != null))[0];
+  const beside = marks.filter((x) => x.d < NEAR_BESIDE);
+  return (beside.length ? beside : marks.filter((x) => x.d <= marks[0].d + NEAR_SAME)).sort((a, b) => a.c.rank - b.c.rank || a.d - b.d)[0];
+}
 function landmarkOf(p) {
-  const near = [...SPOTS, ...CAMERAS].filter((c) => c.lat != null)
-    .map((c) => ({ c, d: map.distance(p, [c.lat, c.lng]) })).sort((a, b) => a.d - b.d)[0];
-  if (!near || near.d > 3000) return '';
+  const near = nearMark(p);
+  if (!near) return '';
   const name = near.c.name.replace(/（.*?）|から.*方面$/g, ''); // カメラの向きや補足は省く
-  if (near.d < 100) return `${name} 付近`;
+  if (near.d < NEAR_BESIDE) return `${name} 付近`;
   const dx = (p.lng - near.c.lng) * Math.cos(p.lat * Math.PI / 180);
   const dir = ['北', '北東', '東', '南東', '南', '南西', '西', '北西'][(Math.round(Math.atan2(dx, p.lat - near.c.lat) / (Math.PI / 4)) + 8) % 8];
   const dist = near.d < 950 ? `${Math.round(near.d / 50) * 50}m` : `${(near.d / 1000).toFixed(1)}km`;
