@@ -192,7 +192,7 @@ async function placeOf(at, onAddress) {
   const lotJob = typeof chibanOf === 'function' ? chibanOf(at) : '';
   const { text: address, banchi, kyokai, failed } = await addressOf(at);
   const place = (lot) => {
-    const add = (text) => [text, lot && `（地番：${lot}）`].filter(Boolean).join('　');
+    const add = (text) => [text, lot && `（地番：${lot.replace(/付近$/, '')}付近撮影）`].filter(Boolean).join('　');
     return address ? { title: address, landmark: add(landmark), banchi, kyokai, chiban: Boolean(lot) }
       : { title: landmark || coordText(at), landmark: add(landmark && coordText(at)), failed, chiban: Boolean(lot) };
   };
@@ -395,10 +395,18 @@ async function drawMiniMap(ctx, box, at, credits) {
   ctx.fillStyle = '#fff';
   ctx.fill();
   if (credits.length) {
-    let cw;
-    for (let n = 22; n >= 16; n -= 1) { // 地図の幅に収まる大きさにする
+    // 半角カナは「Zen Kaku Gothic New」に濁点つきの字がないので、全角の字を半分ほどの幅に細めて描く。戻り値は幅
+    const writeCredit = (text, left, top, n, draw) => text.split(/([\uFF66-\uFF9F]+)/).reduce((at, part, i) => {
       ctx.font = postFont(400, n);
-      cw = Math.max(...credits.map((t) => ctx.measureText(t).width)) + 20;
+      const full = i % 2 ? part.normalize('NFKC') : part;
+      const wide = ctx.measureText(full).width * (i % 2 ? 0.58 : 1);
+      if (draw && part) ctx.fillText(full, at, top, wide);
+      return at + wide;
+    }, left);
+    let cw, letter;
+    for (let n = 22; n >= 16; n -= 1) { // 地図の幅に収まる大きさにする
+      letter = n;
+      cw = Math.max(...credits.map((t) => writeCredit(t, 0, 0, n, false))) + 20;
       if (cw <= w) break;
     }
     const ch = credits.length * 28 + 4;
@@ -407,7 +415,7 @@ async function drawMiniMap(ctx, box, at, credits) {
     ctx.fillStyle = '#333';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    credits.forEach((t, i) => ctx.fillText(t, x + 10, y + h - ch + 16 + i * 28));
+    credits.forEach((t, i) => writeCredit(t, x + 10, y + h - ch + 16 + i * 28, letter, true));
   }
   ctx.restore();
 }
@@ -443,7 +451,7 @@ async function buildImage(photo, place, timeText, at) {
   const ctx = canvas.getContext('2d');
   const shot = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
   const [date, time] = shot ? [`${shot[1]} 撮影`, shot[2]] : [timeText, ''];
-  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH河内長野市オープンデータ「」図');
+  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH河内長野市オープンデータ「」図参照');
 
   const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
   const room = W - PAD * 2 - 60 - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
@@ -483,7 +491,7 @@ async function buildImage(photo, place, timeText, at) {
   else ctx.fillRect(pw, nearH, W - pw, GAP);
   await Promise.all([
     drawMiniMap(ctx, maps[0], at, []),
-    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市オープンデータ「地番図データ」を加工'] : [])]),
+    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市ｵｰﾌﾟﾝﾃﾞｰﾀ「地番図ﾃﾞｰﾀ」を参照'] : [])]),
   ]);
 
   const middle = ph + textH / 2;
