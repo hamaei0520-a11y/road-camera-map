@@ -133,6 +133,16 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 #sub .slim .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
 
 #sub .slim label { white-space: nowrap; }
+#sub .slim label, #sub .slim output { color: #00662b; }
+/* 航空写真の透過率：つまみの左は薄いグレー、右は明るい緑（つまみの幅18pxの分をずらして、境目をつまみの中心に合わせる） */
+#clear {
+  --track: linear-gradient(to right, #dfe3e7 calc(9px + (100% - 18px) * var(--clear)), #2fc95a 0);
+  -webkit-appearance: none; appearance: none; margin: 0; background: none;
+}
+#clear::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--track); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%); }
+#clear::-moz-range-track { height: 8px; border-radius: 4px; background: var(--track); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 18%); }
+#clear::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -5px; border-radius: 50%; background: var(--navy); }
+#clear::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--navy); }
 #sub .slim output { width: 3em; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 #hazardRows:not(:empty) + .row { margin-top: 2px; }
 

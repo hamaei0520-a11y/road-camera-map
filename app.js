@@ -257,7 +257,10 @@ const HAZARD_ITEMS = {
   ...(hasChiban && { chiban: ['地番図', '河内長野市のみ', '<path d="M3 4h18v16H3zM3 11h10M13 4v16M13 14h8"/>'] }),
   ...(hasHazard && { photo: ['航空写真', '濃さを調整', '<path d="M3 6h4l2-2h6l2 2h4v14H3z"/><circle cx="12" cy="13" r="4"/>'] }),
 };
-const hazard = { flood: true, dosha: true, road: true, chiban: true, photo: false, clear: 0, ...store.get('hazard', {}) }; // clear：航空写真の透過率（%）
+const savedHazard = store.get('hazard', {});
+// 航空写真を最初から出す前（v のない保存）に、写真なしで保存された端末では、写真だけ新しい初期状態にする
+if (!savedHazard.v && !savedHazard.photo) { delete savedHazard.photo; delete savedHazard.clear; }
+const hazard = { flood: true, dosha: true, road: true, chiban: true, photo: true, clear: 0, ...savedHazard, v: 2 }; // clear：航空写真の透過率（%）
 const hazardLayers = {};
 
 function updateHazard() {
@@ -364,7 +367,7 @@ function renderHazardSub() {
   // つまみを動かしている途中で作り直すと、指が外れてしまうので、案内の部分だけを入れ替える
   if (!$('hazardRows') || Boolean($('clear')) !== slider) {
     $('sub').innerHTML = `<div id="hazardRows"></div>${slider ? `<div class="row slim"><label for="clear">航空写真の透過率</label>
-      <input type="range" id="clear" min="0" max="100" value="${hazard.clear}"><output id="clearText" for="clear">${hazard.clear}%</output></div>` : ''}`;
+      <input type="range" id="clear" min="0" max="100" value="${hazard.clear}" style="--clear: ${hazard.clear / 100}"><output id="clearText" for="clear">${hazard.clear}%</output></div>` : ''}`;
   }
   $('hazardRows').innerHTML = rows;
   if (!rows && !slider) $('sub').innerHTML = '';
@@ -555,6 +558,7 @@ $('sub').addEventListener('input', (e) => {
   if (e.target.id === 'clear') {
     hazard.clear = Number(e.target.value);
     $('clearText').textContent = `${hazard.clear}%`;
+    e.target.style.setProperty('--clear', hazard.clear / 100);
     hazardLayers.photo?.setOpacity(1 - hazard.clear / 100);
     clearTimeout(clearTimer);
     clearTimer = setTimeout(() => store.set('hazard', hazard), 300);
