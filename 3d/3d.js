@@ -122,7 +122,7 @@ let lotToken = 0;
 async function updateLots() {
   const token = ++lotToken;
   const zoom = map.getZoom();
-  if (zoom < 14.5 && (on.chiban || on.tatemono)) return note('もっと拡大すると、地番図（河内長野市のみ）と建物が出ます。');
+  if (zoom < 14.5 && (on.chiban || on.tatemono)) return note(`${HOWTO}拡大すると地番図（河内長野市のみ）と建物が出ます。`);
   if (!on.chiban) return note('');
   const { lat, lng } = map.getCenter();
   const far = Math.min(1500, 700 * 2 ** (16 - zoom)) / 0.111;
@@ -164,7 +164,8 @@ async function updateBuildings() {
   } catch (e) { console.error(e); trouble('建物', true); }
 }
 
-const note = (text) => { $('note').textContent = text || '1本指で移動、2本指で回転・拡大。2本指を上下に動かすと、傾きが変わります。'; };
+const HOWTO = matchMedia('(pointer: coarse)').matches ? '1本指で移動、2本指で回転・拡大、2本指の上下で傾き。' : '左ドラッグで移動、右ドラッグで回転・傾き、ホイールで拡大。';
+const note = (text) => { $('note').textContent = text || HOWTO; };
 
 // ---------- ボタン ----------
 const ITEMS = { flood: '洪水・内水', dosha: '土砂災害', road: '道路防災情報', chiban: '地番図', tatemono: '建物', photo: '航空写真' };
@@ -185,8 +186,6 @@ $('items').onclick = (e) => {
   if (id === 'tatemono') { updateLots(); updateBuildings(); }
 };
 $('bar').onclick = ({ target: t }) => {
-  if (t.dataset.turn) map.easeTo({ bearing: map.getBearing() + Number(t.dataset.turn), duration: 700 });
-  if (t.dataset.pitch) map.easeTo({ pitch: Number(t.dataset.pitch), duration: 700 });
   if (t.dataset.high) {
     map.setTerrain({ source: 'dem', exaggeration: Number(t.dataset.high) });
     for (const b of $('bar').querySelectorAll('[data-high]')) b.setAttribute('aria-pressed', b === t);
