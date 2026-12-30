@@ -1,0 +1,206 @@
+// 「ハザードマップ等」を3Dで見る試験版。起伏は国土地理院の標高タイル（10m間隔）。サイトからはリンクしていない。
+const LIB = 'https://unpkg.com/maplibre-gl@6.23.1/dist';
+const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, AttributionControl, Popup, addProtocol, setWorkerUrl } = await import(`${LIB}/maplibre-gl.mjs`);
+// 別のサイトにある部品は、そのままでは裏で動かせないので、読み込むだけの小さなファイルを挟む
+setWorkerUrl(URL.createObjectURL(new Blob([`import '${LIB}/maplibre-gl-worker.mjs';`], { type: 'text/javascript' })));
+
+const { buildingsNear } = await import('./tatemono.js');
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const count = window.count3d = { n: 0, bytes: 0, failed: new Set() }; // 読み込みの回数と量（確認用）
+
+// ---------- 画像を読む ----------
+// 404（その場所に画像がない）は null。通信の失敗は、少し待って2回までやり直す
+async function read(url, signal) {
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch(url, { signal });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      count.n++;
+      count.bytes += buf.byteLength;
+      return buf;
+    } catch (e) {
+      if (signal.aborted || i >= 2) throw e;
+      await new Promise((next) => { setTimeout(next, 700 * (i + 1)); });
+    }
+  }
+}
+const canvasOf = (size) => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
+const pngOf = (c) => new Promise((ok) => { c.toBlob((b) => ok(b.arrayBuffer()), 'image/png'); });
+const clearTile = await pngOf(canvasOf(1));
+const trouble = (kind, bad) => {
+  bad ? count.failed.add(kind) : count.failed.delete(kind);
+  $('warn').hidden = !count.failed.size;
+  $('warn').textContent = `${[...count.failed].join('、')}の一部を取得できませんでした。${count.failed.has('ハザード情報') ? '色がなくても安全とは限りません。' : ''}`;
+};
+const watch = (kind, work) => async ({ url }, stop) => {
+  try { return { data: await work(url.replace(/^\w+:\/\//, 'https://'), stop.signal) }; } catch (e) {
+    if (!stop.signal.aborted) trouble(kind, true);
+    throw e;
+  }
+};
+addProtocol('hazard', watch('ハザード情報', async (url, signal) => (await read(url, signal)) ?? clearTile.slice(0)));
+addProtocol('photo', watch('地図の画像', async (url, signal) => (await read(url, signal)) ?? clearTile.slice(0)));
+// 標高タイルを、地図の部品が読める書き方に直す。海などの「値なし」は0mにする
+addProtocol('dem', watch('標高', async (url, signal) => {
+  const c = canvasOf(256);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const buf = await read(url, signal);
+  if (buf) g.drawImage(await createImageBitmap(new Blob([buf]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), 0, 0);
+  const d = g.getImageData(0, 0, 256, 256);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const v = d.data[i] * 65536 + d.data[i + 1] * 256 + d.data[i + 2];
+    const h = !buf || v === 8388608 ? 0 : (v < 8388608 ? v : v - 16777216) * 0.01;
+    const n = Math.round((h + 32768) * 256);
+    d.data[i] = n >> 16; d.data[i + 1] = (n >> 8) & 255; d.data[i + 2] = n & 255; d.data[i + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+  return pngOf(c);
+}));
+
+// ---------- 地図 ----------
+const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
+const raster = (tiles, maxzoom, attribution, minzoom = 5) => ({ type: 'raster', tiles: [tiles], tileSize: 256, minzoom, maxzoom, attribution });
+const empty = { type: 'FeatureCollection', features: [] };
+const names = Object.values(HAZARD_TILES).flat();
+const road = (list) => ({
+  type: 'FeatureCollection',
+  features: list.map((item, i) => ({
+    type: 'Feature', properties: { i },
+    geometry: item.lines ? { type: 'MultiLineString', coordinates: item.lines.map((l) => l.map(([y, x]) => [x, y])) } : { type: 'Point', coordinates: [item.lng, item.lat] },
+  })),
+});
+const from = new URLSearchParams(location.search); // ?lat=&lng=&z= で、見る場所を指定できる
+const map = window.map3d = new Map3D({
+  container: 'map', center: [Number(from.get('lng')) || 135.565, Number(from.get('lat')) || 34.405], zoom: Number(from.get('z')) || 13.3,
+  pitch: 62, maxPitch: 80, minZoom: 10, maxZoom: 18.5, maxBounds: [[135.2, 34.2], [135.85, 34.65]],
+  pixelRatio: Math.min(2, devicePixelRatio || 1), attributionControl: false,
+  style: {
+    version: 8,
+    sources: {
+      pale: raster('photo://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', 18, GSI),
+      photo: raster('photo://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', 18, GSI),
+      dem: { type: 'raster-dem', tiles: ['dem://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png'], tileSize: 256, minzoom: 8, maxzoom: 14, encoding: 'terrarium' },
+      ...Object.fromEntries(names.map((n) => [n, raster(`hazard://disaportaldata.gsi.go.jp/raster/${n}/{z}/{x}/{y}.png`, 17, '<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>')])),
+      kisei: { type: 'geojson', data: road(KISEI), attribution: '道路防災情報：近畿地方整備局のデータを加工' },
+      kansui: { type: 'geojson', data: road(KANSUI) },
+      lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工' },
+      lotNos: { type: 'geojson', data: empty },
+      tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度）を加工' },
+    },
+    layers: [
+      { id: 'pale', type: 'raster', source: 'pale', layout: { visibility: 'none' } },
+      { id: 'photo', type: 'raster', source: 'photo' },
+      ...names.map((n) => ({ id: n, type: 'raster', source: n, paint: { 'raster-opacity': HAZARD_OPACITY_PHOTO, 'raster-fade-duration': 0 } })),
+      { id: 'lots', type: 'line', source: 'lots', minzoom: 14.5, paint: { 'line-color': CHIBAN_LINE, 'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 0.6, 18, 2] } },
+      { id: 'kiseiEdge', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } },
+      { id: 'kisei', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ee272f', 'line-width': 4.5 } },
+      { id: 'tatemono', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 3, '#f4f1ea', 12, '#e3ddd0', 30, '#c9d3de'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.85 } },
+      { id: 'lotNos', type: 'symbol', source: 'lotNos', minzoom: 16, layout: { 'text-field': ['get', 'no'], 'text-size': 12, 'text-font': ['Light', 'Helvetica Neue', 'Segoe UI', 'Roboto', 'sans-serif'], 'symbol-sort-key': ['get', 'order'], 'text-padding': 5 }, paint: { 'text-color': CHIBAN_TEXT, 'text-halo-color': '#fff', 'text-halo-width': 1.2 } },
+      { id: 'kansui', type: 'symbol', source: 'kansui', layout: { 'icon-image': 'kansui', 'icon-allow-overlap': true } },
+    ],
+    terrain: { source: 'dem', exaggeration: 1 },
+    sky: { 'sky-color': '#7db7e8', 'horizon-color': '#e6f1f8', 'fog-color': '#e6f1f8', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 },
+  },
+  locale: { 'NavigationControl.ZoomIn': '拡大', 'NavigationControl.ZoomOut': '縮小', 'NavigationControl.ResetBearing': '北を上に戻す', 'GeolocateControl.FindMyLocation': '現在地', 'GeolocateControl.LocationNotAvailable': '現在地が分かりません' },
+});
+map.addControl(new NavigationControl({ showCompass: false }));
+map.addControl(new NavigationControl({ showZoom: false })); // 方角だけを離して置く
+map.addControl(new GeolocateControl({ fitBoundsOptions: { maxZoom: 16 } }));
+map.addControl(new ScaleControl({ maxWidth: 90 }), 'bottom-left');
+map.addControl(new AttributionControl({ compact: true, customAttribution: GSI }));
+
+const icon = new Image(60, 60);
+icon.onload = () => { if (!map.hasImage('kansui')) map.addImage('kansui', icon, { pixelRatio: 2 }); };
+icon.src = `data:image/svg+xml,${encodeURIComponent(KANSUI_ICON.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" '))}`;
+
+// ---------- 地番図：画面の真ん中の近くだけを読む（斜めから見ると、遠くまで画面に入るため） ----------
+let lotToken = 0;
+async function updateLots() {
+  const token = ++lotToken;
+  const zoom = map.getZoom();
+  if (zoom < 14.5 && (on.chiban || on.tatemono)) return note('もっと拡大すると、地番図（河内長野市のみ）と建物が出ます。');
+  if (!on.chiban) return note('');
+  const { lat, lng } = map.getCenter();
+  const far = Math.min(1500, 700 * 2 ** (16 - zoom)) / 0.111;
+  const [y, x] = [(lat - 34) * 1e6, (lng - 135) * 1e6];
+  try {
+    const index = await loadChibanIndex();
+    const ids = chibanCellsIn(index, y - far, x - far / CHIBAN_COS, y + far, x + far / CHIBAN_COS);
+    const lots = (await loadChibanCells(index, ids)).flat();
+    if (token !== lotToken) return;
+    const at = (py, px) => [135 + px / 1e6, 34 + py / 1e6];
+    const near = lots.filter((l) => l.bottom < y + far && l.top > y - far && l.west < x + far / CHIBAN_COS && l.east > x - far / CHIBAN_COS);
+    const lines = near.map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: l.rings.map((r) => {
+      const p = [];
+      for (let i = 0; i < r.length; i += 2) p.push(at(r[i], r[i + 1]));
+      p.push(p[0]);
+      return p;
+    }) } }));
+    const nos = near.filter((l) => l.no).map((l) => ({ type: 'Feature', properties: { no: l.no, order: -Math.max(l.top - l.bottom, l.east - l.west) }, geometry: { type: 'Point', coordinates: at(...(l.from || [l.y, l.x])) } }));
+    map.getSource('lots').setData({ type: 'FeatureCollection', features: lines });
+    map.getSource('lotNos').setData({ type: 'FeatureCollection', features: nos });
+    note(lots.length ? '地番図は2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。' : '地番図があるのは河内長野市だけです。');
+  } catch (e) {
+    console.error(e);
+    if (token === lotToken) note('地番図を取得できませんでした。通信状況を確認してください。');
+  }
+}
+// ---------- 建物：画面の真ん中の近くだけを読む ----------
+let bldgToken = 0;
+async function updateBuildings() {
+  const token = ++bldgToken;
+  const zoom = map.getZoom();
+  if (!on.tatemono || zoom < 14.5) return;
+  const { lng, lat } = map.getCenter();
+  try {
+    await buildingsNear(lng, lat, Math.min(1200, 700 * 2 ** (16 - zoom)) / 111000, (features) => {
+      if (token === bldgToken) map.getSource('tatemono').setData({ type: 'FeatureCollection', features });
+    });
+    trouble('建物', false);
+  } catch (e) { console.error(e); trouble('建物', true); }
+}
+
+const note = (text) => { $('note').textContent = text || '1本指で移動、2本指で回転・拡大。2本指を上下に動かすと、傾きが変わります。'; };
+
+// ---------- ボタン ----------
+const ITEMS = { flood: '洪水・内水', dosha: '土砂災害', road: '道路防災情報', chiban: '地番図', tatemono: '建物', photo: '航空写真' };
+const on = { flood: true, dosha: true, road: true, chiban: true, tatemono: true, photo: true };
+const LAYERS = { ...HAZARD_TILES, road: ['kisei', 'kiseiEdge', 'kansui'], chiban: ['lots', 'lotNos'], tatemono: ['tatemono'], photo: ['photo'] };
+$('items').innerHTML = Object.entries(ITEMS).map(([id, name]) => `<button type="button" data-item="${id}" aria-pressed="true">${name}</button>`).join('');
+$('items').onclick = (e) => {
+  const id = e.target.dataset.item;
+  if (!id) return;
+  on[id] = !on[id];
+  e.target.setAttribute('aria-pressed', on[id]);
+  for (const l of LAYERS[id]) map.setLayoutProperty(l, 'visibility', on[id] ? 'visible' : 'none');
+  if (id === 'photo') {
+    map.setLayoutProperty('pale', 'visibility', on.photo ? 'none' : 'visible');
+    for (const n of names) map.setPaintProperty(n, 'raster-opacity', on.photo ? HAZARD_OPACITY_PHOTO : HAZARD_OPACITY);
+  }
+  if (id === 'chiban') updateLots();
+  if (id === 'tatemono') { updateLots(); updateBuildings(); }
+};
+$('bar').onclick = ({ target: t }) => {
+  if (t.dataset.turn) map.easeTo({ bearing: map.getBearing() + Number(t.dataset.turn), duration: 700 });
+  if (t.dataset.pitch) map.easeTo({ pitch: Number(t.dataset.pitch), duration: 700 });
+  if (t.dataset.high) {
+    map.setTerrain({ source: 'dem', exaggeration: Number(t.dataset.high) });
+    for (const b of $('bar').querySelectorAll('[data-high]')) b.setAttribute('aria-pressed', b === t);
+  }
+};
+map.on('click', (e) => {
+  const box = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
+  const hit = map.queryRenderedFeatures(box, { layers: ['kansui', 'kisei'] })[0];
+  if (!hit) return;
+  const item = (hit.layer.id === 'kisei' ? KISEI : KANSUI)[hit.properties.i];
+  new Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setHTML(hit.layer.id === 'kisei'
+    ? `<b>大雨で通行止めになる区間</b>${esc(item.road)}<br>${esc(item.from)}〜${esc(item.to)}<br>基準：${esc(item.rule)}<br>いま通行止めという意味ではありません。`
+    : `<b>冠水想定箇所</b>${esc(item.name)}<br>${esc(item.road)}`).addTo(map);
+});
+for (const when of ['moveend', 'load']) map.on(when, () => { updateLots(); updateBuildings(); });
+map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // 出典は「i」を押すと出る
+map.on('error', (e) => console.error('地図のエラー', e.error?.message || e));
