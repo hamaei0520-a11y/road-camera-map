@@ -1,4 +1,4 @@
-// 「ハザードマップ等」を3Dで見る試験版。起伏は国土地理院の標高タイル（10m間隔）。サイトからはリンクしていない。
+// 「ハザードマップ等」を3Dで見る試験版。起伏は国土地理院の標高タイル（10m間隔）。本体の「3D表示へ」から開く。
 const LIB = 'https://unpkg.com/maplibre-gl@6.23.1/dist';
 const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, AttributionControl, Popup, addProtocol, setWorkerUrl } = await import(`${LIB}/maplibre-gl.mjs`);
 // 別のサイトにある部品は、そのままでは裏で動かせないので、読み込むだけの小さなファイルを挟む
@@ -73,10 +73,13 @@ const road = (list) => ({
     geometry: item.lines ? { type: 'MultiLineString', coordinates: item.lines.map((l) => l.map(([y, x]) => [x, y])) } : { type: 'Point', coordinates: [item.lng, item.lat] },
   })),
 });
-const from = new URLSearchParams(location.search); // ?lat=&lng=&z= で、見る場所を指定できる
+const from = new URLSearchParams(location.hash.slice(1) || location.search); // #lat=&lng=&z= で、見る場所を受け取る。z は本体の地図の拡大率（3Dの地図より1大きい）
+const AREA = [[135.2, 34.2], [135.85, 34.65]]; // 3Dで見られる範囲（西南の端と東北の端）
+const [lng0, lat0] = [Number(from.get('lng')), Number(from.get('lat'))];
+const inArea = lng0 > AREA[0][0] && lng0 < AREA[1][0] && lat0 > AREA[0][1] && lat0 < AREA[1][1]; // 範囲の外から来たときは、河内長野市を開く
 const map = window.map3d = new Map3D({
-  container: 'map', center: [Number(from.get('lng')) || 135.565, Number(from.get('lat')) || 34.405], zoom: Number(from.get('z')) || 13.3,
-  pitch: 62, maxPitch: 80, minZoom: 10, maxZoom: 18.5, maxBounds: [[135.2, 34.2], [135.85, 34.65]],
+  container: 'map', center: inArea ? [lng0, lat0] : [135.565, 34.405], zoom: (inArea && Number(from.get('z')) - 1) || 13.3,
+  pitch: 62, maxPitch: 80, minZoom: 10, maxZoom: 18.5, maxBounds: AREA,
   pixelRatio: Math.min(2, devicePixelRatio || 1), attributionControl: false,
   style: {
     version: 8,
@@ -87,7 +90,7 @@ const map = window.map3d = new Map3D({
       ...Object.fromEntries(names.map((n) => [n, raster(`hazard://disaportaldata.gsi.go.jp/raster/${n}/{z}/{x}/{y}.png`, 17, '<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>')])),
       kisei: { type: 'geojson', data: road(KISEI), attribution: '道路防災情報：近畿地方整備局のデータを加工' },
       kansui: { type: 'geojson', data: road(KANSUI) },
-      lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工' },
+      lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工。2026年1月1日時点の参考図のため、土地の境界や権利を示すものではありません' },
       lotNos: { type: 'geojson', data: empty },
       tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度）を加工。屋根の色は国土地理院の航空写真を加工、壁の色は推定' },
     },
@@ -124,7 +127,7 @@ let lotToken = 0;
 async function updateLots() {
   const token = ++lotToken;
   const zoom = map.getZoom();
-  if (zoom < 14.5 && (on.chiban || on.tatemono)) return note(`${HOWTO}拡大すると地番図（河内長野市のみ）と建物が出ます。`);
+  if (zoom < 14.5 && (on.chiban || on.tatemono)) return note('拡大すると地番図（河内長野市のみ）と建物が出ます。');
   if (!on.chiban) return note('');
   const { lat, lng } = map.getCenter();
   const far = Math.min(1500, 700 * 2 ** (16 - zoom)) / 0.111;
@@ -145,7 +148,7 @@ async function updateLots() {
     const nos = near.filter((l) => l.no).map((l) => ({ type: 'Feature', properties: { no: l.no, order: -Math.max(l.top - l.bottom, l.east - l.west) }, geometry: { type: 'Point', coordinates: at(...(l.from || [l.y, l.x])) } }));
     map.getSource('lots').setData({ type: 'FeatureCollection', features: lines });
     map.getSource('lotNos').setData({ type: 'FeatureCollection', features: nos });
-    note(lots.length ? '地番図は2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。' : '地番図があるのは河内長野市だけです。');
+    note(lots.length ? '' : '地番図があるのは河内長野市だけです。');
   } catch (e) {
     console.error(e);
     if (token === lotToken) note('地番図を取得できませんでした。通信状況を確認してください。');
@@ -167,13 +170,17 @@ async function updateBuildings() {
 }
 
 const HOWTO = matchMedia('(pointer: coarse)').matches ? '1本指で移動、2本指で回転・拡大、2本指の上下で傾き。' : '左ドラッグで移動、右ドラッグで回転・傾き、ホイールで拡大。';
-const note = (text) => { $('note').textContent = text || HOWTO; };
+const note = (text) => { $('note').textContent = HOWTO + text; }; // 操作の説明はいつも出し、知らせがあれば後に続ける
 
 // ---------- ボタン ----------
 const ITEMS = { flood: '洪水・内水', dosha: '土砂災害', road: '道路防災情報', chiban: '地番図', tatemono: '建物', photo: '航空写真' };
 const on = { flood: true, dosha: true, road: true, chiban: true, tatemono: true, photo: true };
 const LAYERS = { ...HAZARD_TILES, road: ['kisei', 'kiseiEdge', 'kansui'], chiban: ['lots', 'lotNos'], tatemono: ['tatemono', 'yane'], photo: ['photo'] };
-$('items').innerHTML = Object.entries(ITEMS).map(([id, name]) => `<button type="button" data-item="${id}" aria-pressed="true">${name}</button>`).join('');
+$('back').insertAdjacentHTML('beforebegin', Object.entries(ITEMS).map(([id, name]) => `<button type="button" data-item="${id}" aria-pressed="true">${name}</button>`).join(''));
+$('back').onclick = () => {
+  const { lat, lng } = map.getCenter();
+  $('back').href = `./#lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&z=${Math.round(map.getZoom() + 1)}`;
+};
 $('items').onclick = (e) => {
   const id = e.target.dataset.item;
   if (!id) return;

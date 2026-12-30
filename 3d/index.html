@@ -7,6 +7,7 @@
 <title>3D地図（試験版）</title>
 <base href="../">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" integrity="sha256-+T/hjl2XrgJTzSRmeB5fsPRFBPiVBrjXputZE8EKXwg=" crossorigin>
+<link rel="stylesheet" href="mizutama.css">
 <style>
   :root { --navy: #17324d; --line: #d5dce3; --green: #00662b; }
   * { box-sizing: border-box; }
@@ -17,6 +18,7 @@
   button { font: inherit; }
   #items button, #bar button { min-height: 36px; padding: 0 11px; border: 1.5px solid var(--navy); border-radius: 18px; background: #fff; color: var(--navy); font-weight: 700; font-size: 13px; }
   #items button[aria-pressed=true], #bar button[aria-pressed=true] { background: var(--navy); color: #fff; }
+  #items .mizu { min-height: 36px; padding: 0 12px; font-size: 13px; letter-spacing: 0; }
   #bar { padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
   #bar .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
   #bar .row span { margin-right: auto; font-weight: 700; }
@@ -33,7 +35,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="items"></div>
+<div id="items"><a id="back" class="mizu" href="./">元の地図へ</a></div>
 <div id="bar">
   <p id="note">読み込んでいます…</p>
   <p id="warn" class="ng" role="status" hidden></p>
@@ -41,9 +43,15 @@
 </div>
 <!-- hazard.js と chiban.js のデータの部分だけを使う。平面の地図の部品（Leaflet）は使わないので、形だけ用意する -->
 <script>var L = { GridLayer: { extend: () => class {} }, Layer: { extend: () => class {} } };</script>
+<script>
+  document.getElementById('back').href = './' + location.hash; // 3Dの部品を読めないときも、同じ場所に戻れるようにする
+  for (const type of ['error', 'unhandledrejection']) addEventListener(type, () => {
+    if (!window.map3d) document.getElementById('note').textContent = '3D表示を開けませんでした。通信状況を確認して、開き直してください。';
+  });
+</script>
 <script src="douro.js"></script>
 <script src="hazard.js"></script>
 <script src="chiban.js"></script>
-<script type="module" src="3d/3d.js?2"></script>
+<script type="module" src="3d/3d.js?3"></script>
 </body>
 </html>
