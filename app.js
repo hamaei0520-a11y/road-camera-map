@@ -338,7 +338,9 @@ function stepTo(i) {
 
 $('modes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');
-  if (b) selectMode(b.dataset.mode);
+  if (!b) return;
+  selectMode(b.dataset.mode);
+  peekWarnings();
 });
 $('sub').addEventListener('click', (e) => {
   const t = e.target.closest('button, a');
@@ -584,6 +586,7 @@ const LINKS = [
   ['国土交通省 道路情報提供システム', 'https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/', '国道の規制・通行止め'],
   ['和歌山県 道路規制情報', 'https://wakayamaken.geocloud.jp/mp/7', '国道371号・480号の和歌山県側'],
   ['NEXCO西日本 アイハイウェイ', 'https://ihighway.jp/pcsite/', '阪和道・南阪奈道路など'],
+  ['気象庁 警報・注意報（大阪府）', $('warn').href, '画面の上の欄が隠れた後に確かめるとき'],
   ['大阪府 河川防災情報', RIVER_PAGE, '水位・雨量・避難情報'],
   ['大阪府 土砂災害の防災情報', 'https://www.osaka-dosya-portal.net/Map/Index?lang=ja', '土砂災害の危険度'],
   ['和泉市 河川カメラ', 'http://153.142.34.140/BO-SAI/camera/', '暗号化されていない（http）ページです'],
@@ -640,8 +643,27 @@ const WARN = {
 };
 const CITIES = [['2721600', '河内長野市'], ['2721900', '和泉市']];
 
+// 警報の欄は、内容を出してから数秒たつと上へ隠し、地図を広く見せる。
+// 下の「道路」「雨雲」「積雪」を押したとき、しばらくぶりに画面へ戻ったとき、内容が変わったとき（新しい警報など）は、もう一度出す
+const WARN_SHOW_MS = 4000;
+let warnText = '';
+let warnTimer;
+new ResizeObserver(() => document.body.style.setProperty('--warn-h', `${$('warn').offsetHeight}px`)).observe($('warn'));
+function peekWarnings() {
+  if (!warnText) return; // まだ確認中のときは、出したままにする
+  document.body.classList.remove('warn-off');
+  clearTimeout(warnTimer);
+  warnTimer = setTimeout(() => document.body.classList.add('warn-off'), WARN_SHOW_MS);
+}
+function showWarnings(text, level) {
+  if (text === warnText) return;
+  warnText = text;
+  $('warn').className = level ? `lv${level}` : '';
+  $('warn').textContent = text;
+  peekWarnings();
+}
+
 async function loadWarnings() {
-  const bar = $('warn');
   try {
     const data = await getJson(`${JMA}warning/data/r8/270000.json`);
     let level = 0;
@@ -658,14 +680,12 @@ async function loadWarnings() {
       }
       return names.sort((a, b) => b[1] - a[1]).map((n) => n[0]).join('・') || '発表なし';
     });
-    bar.className = level ? `lv${level}` : '';
-    bar.textContent = texts[0] === texts[1]
+    showWarnings(texts[0] === texts[1]
       ? `${CITIES.map((c) => c[1]).join('・')}：${texts[0] === '発表なし' ? '警報・注意報なし' : texts[0]}`
-      : CITIES.map((c, i) => `${c[1]}：${texts[i]}`).join('　');
+      : CITIES.map((c, i) => `${c[1]}：${texts[i]}`).join('　'), level);
   } catch (e) {
     console.error(e);
-    bar.className = '';
-    bar.textContent = '警報・注意報を取得できません（タップで気象庁へ）';
+    showWarnings('警報・注意報を取得できません（タップで気象庁へ）', 0);
   }
 }
 
@@ -780,6 +800,7 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - lastRefresh > REFRESH_MS) {
     lastTouch = Date.now(); // 画面に戻ってきたので、操作があったとみなす
     refresh();
+    peekWarnings();
   } else touched();
 });
 

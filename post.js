@@ -181,12 +181,11 @@ function openPost(latlng) {
   const view = post.view || { center: map.getCenter(), zoom: map.getZoom() };
   openSheet('', `
     <p class="lead post"><strong id="postName"></strong><span id="postNear"></span></p>
-    <p class="note">場所がずれているときは、地図をタップし直してください。<button class="link" type="button" id="postHere">現在地に移動</button></p>
+    <p class="guide">場所がずれているときは、<span>地図をタップし直してください。</span><button class="link" type="button" id="postHere">現在地に移動</button></p>
     <div class="btns">
       <label class="btn main">写真を撮る<input type="file" accept="image/*" capture="environment" data-shoot></label>
       <label class="btn main">写真を選ぶ<input type="file" accept="image/jpeg,image/png,image/webp"></label>
-    </div>
-    <p class="note">画像確定後に、LINEやロゴチャ等で送付先を選択します。</p>`);
+    </div>`);
   $('sheetTitle').innerHTML = '<span class="plain">撮影した写真を確認した後に、送付先等を選択します。まだどこにも投稿されません。</span>';
   $('shade').hidden = true; // 場所を直せるように、地図を操作できるままにする
   post.view = view;
