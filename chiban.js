@@ -8,6 +8,10 @@ const CHIBAN_LABEL_ZOOM = 17; // 地番の文字を出し始める拡大率
 const CHIBAN_MAX_ZOOM = 20; // 地番図のときだけ、ここまで拡大できる（ほかは18まで）
 const CHIBAN_LINE = '#ff3d9a'; // 線：明るいピンク
 const CHIBAN_TEXT = '#d6006f'; // 文字：濃いめのピンク（白いふちを付ける）
+const CHIBAN_GO_ZOOM = 18; // 「拡大する」を押したときの拡大率（線も地番も出る）
+const CHIBAN_STAY = 60; // 「拡大する」を押したとき、この距離までに土地があれば、動かずにその場で拡大する（m）
+const CHIBAN_INSIDE = 40; // 市の外から移るとき、市の端からこの距離だけ内側を画面の真ん中にする（m）
+const CHIBAN_TOWN = 150; // 市の外から移った先の、この距離までに市街地がなければ（山や田畑、大きな土地）、いちばん近い市街地まで入る（m）
 const CHIBAN_NEAR = 20; // 道路など番号のない所では、この距離までにある、いちばん近い土地の地番に「付近」を付けて出す（m）
 const CHIBAN_COS = Math.cos(34.43 * Math.PI / 180); // 経度の1度が、緯度の1度の何倍か
 const CHIBAN_KEEP = 400; // 覚えておく区切りの数。これを超えたら、古いものから忘れる
@@ -132,18 +136,19 @@ function insideLot(lot, y, x) {
   }
   return inside;
 }
-// 区画の辺までの、いちばん短い距離（m）
-function lotDistance(lot, y, x) {
-  let best = Infinity;
+// 区画の辺のうち、いちばん近い所。d は距離（m）、dy・dx はそこまでの差
+function lotEdge(lot, y, x) {
+  let best = { d: Infinity };
   for (const r of lot.rings) {
     for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
       const [ay, ax] = [r[j] - y, (r[j + 1] - x) * CHIBAN_COS];
       const [dy, dx] = [r[i] - r[j], (r[i + 1] - r[j + 1]) * CHIBAN_COS];
       const t = Math.max(0, Math.min(1, -(ay * dy + ax * dx) / (dy * dy + dx * dx || 1)));
-      best = Math.min(best, Math.hypot(ay + t * dy, ax + t * dx));
+      const d = Math.hypot(ay + t * dy, ax + t * dx) * 0.111;
+      if (d < best.d) best = { d, dy: ay + t * dy, dx: (ax + t * dx) / CHIBAN_COS };
     }
   }
-  return best * 0.111;
+  return best;
 }
 // 「加賀田2200-123」のような地番。番号のない道路などでは、近くの土地の地番に「付近」を付ける。分からなければ空
 async function chibanOf(p, limit = 5000) {
@@ -157,7 +162,7 @@ async function chibanOf(p, limit = 5000) {
     const hit = lots.filter((lot) => insideLot(lot, y, x)).sort((a, b) => size(a) - size(b))[0];
     if (hit) return hit.town + hit.no;
     const near = lots.filter((lot) => y < lot.top + pad && y > lot.bottom - pad && x > lot.west - pad && x < lot.east + pad)
-      .map((lot) => ({ lot, d: lotDistance(lot, y, x) })).sort((a, b) => a.d - b.d)[0];
+      .map((lot) => ({ lot, d: lotEdge(lot, y, x).d })).sort((a, b) => a.d - b.d)[0];
     return near?.d <= CHIBAN_NEAR ? `${near.lot.town}${near.lot.no}付近` : '';
   };
   try {
@@ -166,6 +171,34 @@ async function chibanOf(p, limit = 5000) {
     console.error(e); // 地番が分からなくても、写真の機能は止めない
     return '';
   }
+}
+
+// p がデータのない所（河内長野市の外）なら、いちばん近い市内の場所を返す。市内なら p のまま
+// そこが山や田畑などなら、代わりに、いちばん近い市街地（目次の urban。住居表示の街区か、宅地の並ぶ所）を返す
+async function nearestChiban(p) {
+  const y = (p.lat - 34) * 1e6;
+  const x = (p.lng - 135) * 1e6;
+  const index = await loadChibanIndex();
+  const gap = (a, v, b) => Math.max(a - v, 0, v - b);
+  const cells = index.cells.map((c, i) => ({ i, d: Math.hypot(gap(c[2], y, c[4]), gap(c[3], x, c[5]) * CHIBAN_COS) * 0.111 })).sort((a, b) => a.d - b.d);
+  let best = { d: Infinity };
+  // 近い区切りから4つずつ調べる。残りの区切りが、見つけた土地より遠ければ終わり
+  for (let n = 0; n < cells.length && cells[n].d < best.d; n += 4) {
+    for (const lot of (await loadChibanCells(index, cells.slice(n, n + 4).map((c) => c.i).sort((a, b) => a - b))).flat()) {
+      if (insideLot(lot, y, x)) return p;
+      const edge = lotEdge(lot, y, x);
+      if (edge.d < best.d) best = edge;
+    }
+  }
+  if (best.d <= CHIBAN_STAY) return p;
+  const far = 1 + CHIBAN_INSIDE / best.d;
+  const edge = [y + best.dy * far, x + best.dx * far];
+  const gapTo = ([ay, ax], [by, bx]) => Math.hypot(ay - by, (ax - bx) * CHIBAN_COS) * 0.111;
+  const towns = (index.urban || []).map(([uy, ux]) => [uy * 100, ux * 100]);
+  const nearest = (from) => towns.reduce((a, b) => (gapTo(from, b) < gapTo(from, a) ? b : a), towns[0]);
+  const inTown = !towns.length || gapTo(edge, nearest(edge)) <= CHIBAN_TOWN;
+  const [ty, tx] = inTown ? edge : nearest([y, x]);
+  return { lat: 34 + ty / 1e6, lng: 135 + tx / 1e6 };
 }
 
 // ---------- 地図に重ねる ----------

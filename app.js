@@ -263,14 +263,34 @@ function updateChiban() {
   }
 }
 const OPEN_DATA = 'https://www.city.kawachinagano.lg.jp/soshiki/25/3461.html'; // 河内長野市オープンデータ（地番図データの提供元）
+// 線と地番が出るまで拡大する。河内長野市の外を見ているときは、いちばん近い市内へ移る
+async function zoomChiban(button) {
+  const layer = chibanLayer;
+  const from = map.getCenter();
+  button.disabled = true;
+  let to;
+  try {
+    to = await nearestChiban(from);
+  } catch (e) {
+    console.error(e);
+  }
+  if (layer !== chibanLayer) return; // 待つ間に、別の種類へ切り替えられた
+  if (button.isConnected) button.disabled = false;
+  if (!map.getCenter().equals(from)) return; // 待つ間に、地図を動かした
+  if (to) map.setView(to, Math.max(map.getZoom(), CHIBAN_GO_ZOOM));
+  else {
+    chibanStatus = 'error';
+    renderSub();
+  }
+}
 const IZUMI_CHIBAN = 'https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html';
 function chibanSub() {
-  const row = (text, button = '') => `<div class="row"><span class="grow">${text}</span>${button}</div>`;
-  if (chibanStatus === 'far') return row('地図を拡大すると、土地の区切りと地番が出ます（河内長野市だけ）。', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
-  if (chibanStatus === 'line') return row('もう少し拡大すると、地番が出ます。', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
+  const row = (text, button = '') => `<div class="row slim"><span class="grow">${text}</span>${button}</div>`;
+  if (chibanStatus === 'far') return row('拡大すると地番が出ます（河内長野市のみ）', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
+  if (chibanStatus === 'line') return row('もう少し拡大すると地番が出ます', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
   if (chibanStatus === 'loading') return row('地番図を読み込んでいます…');
   if (chibanStatus === 'error') return row('地番図を取得できませんでした。通信状況を確認してください。', '<button class="btn" type="button" data-chiban="retry">再読み込み</button>');
-  if (chibanStatus === 'none') return row('ここの地番図はありません（河内長野市だけ）。', `<a class="btn" href="${IZUMI_CHIBAN}" target="_blank" rel="noopener">和泉市の地番図</a>`);
+  if (chibanStatus === 'none') return row('ここは河内長野市の外です', '<button class="btn" type="button" data-chiban="zoom">最寄りの市内へ</button>');
   return row('2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。');
 }
 
@@ -385,7 +405,7 @@ $('sub').addEventListener('click', (e) => {
   else if (t.dataset.step) stepTo(state.index + Number(t.dataset.step));
   else if ('retry' in t.dataset) selectMode(state.mode, state.variant);
   else if ('reload' in t.dataset) reloadTraffic();
-  else if (t.dataset.chiban === 'zoom') map.setZoom(18);
+  else if (t.dataset.chiban === 'zoom') zoomChiban(t);
   else if (t.dataset.chiban === 'retry') chibanLayer?.retry();
   else if (t.dataset.overlay) {
     trafficOn[t.dataset.overlay] = trafficOn[t.dataset.overlay] === false;

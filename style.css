@@ -107,6 +107,10 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .btns .btn { flex: 1 1 140px; }
 #sub .grow + .btn { flex: none; }
 #sub .btn { min-height: 40px; flex: 1 1 auto; font-size: 13px; padding: 0 8px; white-space: nowrap; }
+/* 地番図の案内は、地図を広く見せるため1行に収める */
+#sub:has(.slim) { padding: 4px 10px; }
+#sub .slim { min-height: 24px; font-size: 12px; line-height: 1.35; }
+#sub .slim .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
 
 #trafficStatus { color: var(--muted); font-size: 12px; line-height: 1.45; }
 #trafficStatus b { color: var(--ink); }
