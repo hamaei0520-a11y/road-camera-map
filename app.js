@@ -609,6 +609,32 @@ const updateFar = () => $('map').classList.toggle('far', map.getZoom() < 12);
 map.on('zoomend', updateFar);
 updateFar();
 
+// 3D表示の前に、通信量の注意を出す。この日数のうちに3D表示を見た人には出さない（見た日時は 3d/3d.js が端末に残す）
+const SKIP_3D_DAYS = 7;
+function ask3d(go) {
+  const ago = Date.now() - store.get('seen3d', 0);
+  if (ago >= 0 && ago < SKIP_3D_DAYS * 24 * 60 * 60 * 1000) { go(); return; }
+  const box = document.createElement('dialog');
+  if (!box.showModal) { go(); return; } // 古いブラウザでは、案内を出さずに開く
+  box.id = 'ask3d';
+  box.setAttribute('aria-label', '3D表示の注意事項');
+  // URLは、押して開くと通信量がかかるので、リンクにせず文字だけにする
+  box.innerHTML = `<p>3Dマップは、国土交通省「PLATEAU」の建物データについて可能な限り通信量が少なくなるよう、外形と高さだけを取り出したものに加工しています。</p>
+    <p>それでも通常の2D表示よりも多くの通信量が生じますが、3D表示画面を開いてもよろしいでしょうか？</p>
+    <p class="ref">【参考】河内長野駅前の3D画面を、10分間動かしながら表示した場合の通信量の目安：<b>約0.04GB</b><br>不安な場合は、下記URLを自宅または職場のパソコンへメール等にて送付し、どういった画面が表示されるか試してください。<span class="url">https://hamaei0520-a11y.github.io/road-camera-map/3d/</span></p>
+    <div class="btns"><button type="button" class="btn main" value="ok">OK</button><button type="button" class="btn" value="">やめておく</button></div>`;
+  box.addEventListener('click', ({ target }) => {
+    if (target.tagName !== 'BUTTON') return;
+    box.close();
+    box.remove();
+    if (target.value) go();
+  });
+  box.addEventListener('close', () => box.remove());
+  document.body.append(box);
+  box.showModal();
+  box.scrollTop = 0; // 小さい画面でも、文章の始めから見せる
+}
+
 function renderFilters() {
   if (state.mode === 'hazard') {
     if (!$('filters').querySelector('[data-menu]')) $('filters').innerHTML = '<button type="button" data-menu aria-expanded="false" aria-controls="hazardMenu">表示項目選択</button><a class="mizu" href="3d/" data-3d>3D表示へ</a>';
@@ -623,10 +649,13 @@ $('filters').addEventListener('click', (e) => {
   if (e.target.closest('[data-menu]')) { showHazardMenu($('hazardMenu').hidden); return; }
   const to3d = e.target.closest('[data-3d]');
   if (to3d) { // 見ている場所を渡す。「#」の後ろは、サーバーには送られない
+    e.preventDefault();
     const { lat, lng } = map.getCenter();
     const at = `#lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&z=${map.getZoom()}`;
-    to3d.href = `3d/${at}`;
-    history.replaceState(null, '', at); // ブラウザの「戻る」でも、同じ場所に戻れるようにする
+    ask3d(() => {
+      history.replaceState(null, '', at); // ブラウザの「戻る」でも、同じ場所に戻れるようにする
+      location.href = `3d/${at}`;
+    });
     return;
   }
   const b = e.target.closest('[data-type]');
