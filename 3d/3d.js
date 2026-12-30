@@ -4,7 +4,7 @@ const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, Attributi
 // 別のサイトにある部品は、そのままでは裏で動かせないので、読み込むだけの小さなファイルを挟む
 setWorkerUrl(URL.createObjectURL(new Blob([`import '${LIB}/maplibre-gl-worker.mjs';`], { type: 'text/javascript' })));
 
-const { buildingsNear } = await import('./tatemono.js');
+const { buildingsNear } = await import('./tatemono.js?2');
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -89,7 +89,7 @@ const map = window.map3d = new Map3D({
       kansui: { type: 'geojson', data: road(KANSUI) },
       lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工' },
       lotNos: { type: 'geojson', data: empty },
-      tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度）を加工' },
+      tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度）を加工。屋根の色は国土地理院の航空写真を加工、壁の色は推定' },
     },
     layers: [
       { id: 'pale', type: 'raster', source: 'pale', layout: { visibility: 'none' } },
@@ -98,11 +98,13 @@ const map = window.map3d = new Map3D({
       { id: 'lots', type: 'line', source: 'lots', minzoom: 14.5, paint: { 'line-color': CHIBAN_LINE, 'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 0.6, 18, 2] } },
       { id: 'kiseiEdge', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } },
       { id: 'kisei', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ee272f', 'line-width': 4.5 } },
-      { id: 'tatemono', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 3, '#f4f1ea', 12, '#e3ddd0', 30, '#c9d3de'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 0.85 } },
+      { id: 'tatemono', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['get', 'wall'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } },
+      { id: 'yane', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['get', 'roof'], 'fill-extrusion-base': ['get', 'h'], 'fill-extrusion-height': ['+', ['get', 'h'], 0.4] } }, // 屋根：建物の上に薄い板を載せる
       { id: 'lotNos', type: 'symbol', source: 'lotNos', minzoom: 16, layout: { 'text-field': ['get', 'no'], 'text-size': 12, 'text-font': ['Light', 'Helvetica Neue', 'Segoe UI', 'Roboto', 'sans-serif'], 'symbol-sort-key': ['get', 'order'], 'text-padding': 5 }, paint: { 'text-color': CHIBAN_TEXT, 'text-halo-color': '#fff', 'text-halo-width': 1.2 } },
       { id: 'kansui', type: 'symbol', source: 'kansui', layout: { 'icon-image': 'kansui', 'icon-allow-overlap': true } },
     ],
     terrain: { source: 'dem', exaggeration: 1 },
+    light: { anchor: 'viewport', color: '#fff', intensity: 0.22, position: [1.15, 210, 30] }, // 影を弱めて、壁を実際の色に近づける
     sky: { 'sky-color': '#7db7e8', 'horizon-color': '#e6f1f8', 'fog-color': '#e6f1f8', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 },
   },
   locale: { 'NavigationControl.ZoomIn': '拡大', 'NavigationControl.ZoomOut': '縮小', 'NavigationControl.ResetBearing': '北を上に戻す', 'GeolocateControl.FindMyLocation': '現在地', 'GeolocateControl.LocationNotAvailable': '現在地が分かりません' },
@@ -170,7 +172,7 @@ const note = (text) => { $('note').textContent = text || HOWTO; };
 // ---------- ボタン ----------
 const ITEMS = { flood: '洪水・内水', dosha: '土砂災害', road: '道路防災情報', chiban: '地番図', tatemono: '建物', photo: '航空写真' };
 const on = { flood: true, dosha: true, road: true, chiban: true, tatemono: true, photo: true };
-const LAYERS = { ...HAZARD_TILES, road: ['kisei', 'kiseiEdge', 'kansui'], chiban: ['lots', 'lotNos'], tatemono: ['tatemono'], photo: ['photo'] };
+const LAYERS = { ...HAZARD_TILES, road: ['kisei', 'kiseiEdge', 'kansui'], chiban: ['lots', 'lotNos'], tatemono: ['tatemono', 'yane'], photo: ['photo'] };
 $('items').innerHTML = Object.entries(ITEMS).map(([id, name]) => `<button type="button" data-item="${id}" aria-pressed="true">${name}</button>`).join('');
 $('items').onclick = (e) => {
   const id = e.target.dataset.item;
