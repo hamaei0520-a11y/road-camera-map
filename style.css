@@ -91,6 +91,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .seg [data-overlay][aria-pressed="true"]::before { content: "✓ "; }
 .when { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--navy); }
+.row .grow { flex: 1; min-width: 0; }
 .step { width: 40px; min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .legend { display: flex; flex: 1; font-size: 11px; text-align: center; }
 .legend span { flex: 1; }
@@ -104,6 +105,7 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .btn.main { background: var(--navy); color: #fff; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .btns .btn { flex: 1 1 140px; }
+#sub .grow + .btn { flex: none; }
 #sub .btn { min-height: 40px; flex: 1 1 auto; font-size: 13px; padding: 0 8px; white-space: nowrap; }
 
 #trafficStatus { color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -203,6 +205,7 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .lead.post { padding: 5px 12px; background: #fff0f0; color: #0b2a6b; line-height: 1.35; }
 .lead.post strong { display: block; font-size: 16px; line-height: 1.35; }
 .lead.post span { font-size: 13.5px; }
+.lead.post span span { display: inline-block; }
 .note.send { font-size: 13px; }
 label.btn { position: relative; overflow: hidden; cursor: pointer; }
 label.btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 0; cursor: pointer; }

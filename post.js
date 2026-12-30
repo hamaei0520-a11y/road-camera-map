@@ -160,21 +160,32 @@ function setPlace(latlng) {
     }).addTo(map);
   }
   $('postName').textContent = '住所を調べています…';
-  $('postNear').textContent = landmarkOf(at);
-  post.place = placeOf(at).then((place) => {
-    if (token === post.token && $('postName')) {
-      $('postName').textContent = place.title;
-      $('postNear').textContent = place.landmark + (place.failed ? '（住所検索が応答しないため、住所は出せません）' : '');
-    }
-    return place;
-  });
+  showNear(landmarkOf(at));
+  const show = (place) => {
+    if (token !== post.token || !$('postName')) return;
+    $('postName').textContent = place.title;
+    showNear(place.landmark + (place.failed ? '（住所検索が応答しないため、住所は出せません）' : ''));
+  };
+  post.place = placeOf(at, show).then((place) => { show(place); return place; });
 }
 
 // 画像と画面に出す、場所の名前。住所が分からないときは、目印と座標で示す
-async function placeOf(at) {
+async function placeOf(at, onAddress) {
   const landmark = landmarkOf(at);
+  // 地番は、chiban.js を読めないときや、データのない所（河内長野市の外）では空になる
+  const lotJob = typeof chibanOf === 'function' ? chibanOf(at) : '';
   const { text: address, banchi, kyokai, failed } = await addressOf(at);
-  return address ? { title: address, landmark, banchi, kyokai } : { title: landmark || coordText(at), landmark: landmark && coordText(at), failed };
+  const place = (lot) => {
+    const add = (text) => [text, lot && `（地番：${lot}）`].filter(Boolean).join('　');
+    return address ? { title: address, landmark: add(landmark), banchi, kyokai, chiban: Boolean(lot) }
+      : { title: landmark || coordText(at), landmark: add(landmark && coordText(at)), failed, chiban: Boolean(lot) };
+  };
+  onAddress?.(place('')); // 地番を待たずに、先に住所を出す
+  return place(await lotJob);
+}
+// 画面では、1行に入らないときに「（地番：…）」の前で改行する
+function showNear(text) {
+  $('postNear').innerHTML = esc(text).replace(/　(（地番：[^）]*）)/, '　<span>$1</span>');
 }
 
 function openPost(latlng) {
@@ -416,7 +427,7 @@ async function buildImage(photo, place, timeText, at) {
   const ctx = canvas.getContext('2d');
   const shot = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
   const [date, time] = shot ? [`${shot[1]} 撮影`, shot[2]] : [timeText, ''];
-  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH');
+  await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH河内長野市「」図');
 
   const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
   const room = W - PAD * 2 - 60 - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
@@ -426,8 +437,13 @@ async function buildImage(photo, place, timeText, at) {
     return n;
   };
   const big = fit(place.title, 700, 62, 36);
-  const small = place.landmark ? fit(place.landmark, 500, 38, 26) : 0;
-  const textH = Math.round(PAD_Y * 2 + Math.max(big * 1.16 + (small && 12 + small * 1.16), time ? 98 : 0));
+  let rows = place.landmark ? [place.landmark] : [];
+  let small = rows.length ? fit(rows[0], 500, 38, 26) : 0;
+  if (small < 32 && place.chiban) { // 1行では字が小さくなりすぎるときだけ、地番を次の行に送る
+    rows = place.landmark.split(/　(?=（地番：)/);
+    small = Math.min(...rows.map((t) => fit(t, 500, 38, 26)));
+  }
+  const textH = Math.round(PAD_Y * 2 + Math.max(big * 1.16 + (small && 12 + small * (1.16 + (rows.length - 1) * 1.35)), time ? 98 : 0));
 
   const wide = photo.width / photo.height > WIDE;
   const ratio = Math.min((wide ? W : W * PHOTO_PART) / photo.width, (MAX_H - textH - (wide ? MAP_H : 0)) / photo.height);
@@ -451,7 +467,7 @@ async function buildImage(photo, place, timeText, at) {
   else ctx.fillRect(pw, nearH, W - pw, GAP);
   await Promise.all([
     drawMiniMap(ctx, maps[0], at, []),
-    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : [])]),
+    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市「地番図データ」を加工'] : [])]),
   ]);
 
   const middle = ph + textH / 2;
@@ -463,7 +479,7 @@ async function buildImage(photo, place, timeText, at) {
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   write(place.title, PAD, small ? ph + PAD_Y + big * 0.58 : middle, postFont(700, big), POST_COLOR.text, room);
-  if (small) write(place.landmark, PAD, ph + textH - PAD_Y - small * 0.58, postFont(500, small), POST_COLOR.sub, room);
+  rows.forEach((t, i) => write(t, PAD, ph + textH - PAD_Y - small * (0.58 + (rows.length - 1 - i) * 1.35), postFont(500, small), POST_COLOR.sub, room));
   ctx.textAlign = 'right';
   if (time) write(time, W - PAD, middle - 26, postFont(500, 44), POST_COLOR.text);
   write(date, W - PAD, time ? middle + 28 : middle, postFont(500, 30), POST_COLOR.sub);

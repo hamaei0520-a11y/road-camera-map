@@ -30,10 +30,11 @@ const map = L.map('map', { zoomControl: false, minZoom: 6, maxZoom: 18 }).setVie
 map.attributionControl.setPrefix('');
 map.createPane('weather').style.zIndex = 350;
 map.createPane('traffic').style.zIndex = 360;
+map.createPane('chiban').style.cssText = 'z-index: 355; pointer-events: none;';
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
 const bases = {
-  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 18, attribution: GSI }),
+  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 18, attribution: GSI }),
 };
 let currentBase = null;
 let googleReady = false;
@@ -238,6 +239,39 @@ const MODES = {
     layer: (f, v) => jmaTile('snow', f, v),
   },
 };
+// chiban.js を読めなかったときは、地番図のボタンを出さない（ほかの機能は使える）
+const hasChiban = typeof ChibanLayer === 'function';
+if (hasChiban) MODES.chiban = { label: '地番図', base: () => 'pale' };
+
+let chibanLayer = null;
+let chibanStatus = '';
+function updateChiban() {
+  const want = state.mode === 'chiban';
+  if (want === Boolean(chibanLayer)) return;
+  if (want) {
+    map.setMaxZoom(CHIBAN_MAX_ZOOM);
+    chibanStatus = '';
+    chibanLayer = new ChibanLayer((status) => {
+      if (status === chibanStatus) return;
+      chibanStatus = status;
+      if (state.mode === 'chiban') renderSub();
+    }).addTo(map);
+  } else {
+    map.removeLayer(chibanLayer);
+    chibanLayer = null;
+    map.setMaxZoom(18);
+  }
+}
+const IZUMI_CHIBAN = 'https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html';
+function chibanSub() {
+  const row = (text, button = '') => `<div class="row"><span class="grow">${text}</span>${button}</div>`;
+  if (chibanStatus === 'far') return row('地図を拡大すると、土地の区切りと地番が出ます（河内長野市だけ）。', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
+  if (chibanStatus === 'line') return row('もう少し拡大すると、地番が出ます。', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
+  if (chibanStatus === 'loading') return row('地番図を読み込んでいます…');
+  if (chibanStatus === 'error') return row('地番図を取得できませんでした。通信状況を確認してください。', '<button class="btn" type="button" data-chiban="retry">再読み込み</button>');
+  if (chibanStatus === 'none') return row('ここの地番図はありません（河内長野市だけ）。', `<a class="btn" href="${IZUMI_CHIBAN}" target="_blank" rel="noopener">和泉市の地番図</a>`);
+  return row('2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。');
+}
 
 const state = { mode: 'road', variant: null, frames: [], index: 0, start: 0, layer: null, token: 0 };
 
@@ -260,6 +294,7 @@ async function selectMode(id, variant, toLatest = false) {
   renderModes();
   setBase(mode.base());
   updateTraffic();
+  updateChiban();
   if (!mode.frames) {
     clearWeather();
     renderSub();
@@ -302,7 +337,7 @@ function renderSub() {
     $('sub').innerHTML = `${note ? `<div class="row note">${esc(note)}</div>` : ''}${google ? `<div class="row">${google}</div>` : ''}<div class="row">${links}</div>`;
     return;
   }
-  if (!mode.frames) { $('sub').innerHTML = ''; return; }
+  if (!mode.frames) { $('sub').innerHTML = state.mode === 'chiban' ? chibanSub() : ''; return; }
   const colors = mode.legend?.(state.variant);
   const seg = mode.variants.length > 1
     ? `<div class="seg">${mode.variants.map((v) => `<button type="button" data-variant="${esc(v.id)}" aria-pressed="${v.id === state.variant}">${esc(v.label)}</button>`).join('')}</div>` : '';
@@ -349,6 +384,8 @@ $('sub').addEventListener('click', (e) => {
   else if (t.dataset.step) stepTo(state.index + Number(t.dataset.step));
   else if ('retry' in t.dataset) selectMode(state.mode, state.variant);
   else if ('reload' in t.dataset) reloadTraffic();
+  else if (t.dataset.chiban === 'zoom') map.setZoom(18);
+  else if (t.dataset.chiban === 'retry') chibanLayer?.retry();
   else if (t.dataset.overlay) {
     trafficOn[t.dataset.overlay] = trafficOn[t.dataset.overlay] === false;
     store.set('traffic', trafficOn);
@@ -587,6 +624,8 @@ const LINKS = [
   ['和歌山県 道路規制情報', 'https://wakayamaken.geocloud.jp/mp/7', '国道371号・480号の和歌山県側'],
   ['NEXCO西日本 アイハイウェイ', 'https://ihighway.jp/pcsite/', '阪和道・南阪奈道路など'],
   ['気象庁 警報・注意報（大阪府）', $('warn').href, '画面の上の欄が隠れた後に確かめるとき'],
+  ['かわちーず（河内長野市 地図情報システム）', 'https://webgis.alandis.jp/kawachinagano27/webgis/index.php/autologin_jswebgis?u=guest_chiban&ap=jsWebGIS&m=2&li=1', '市が公開している地番参考図'],
+  ['和泉市 地番参考図', IZUMI_CHIBAN, '図面のファイル。このサイトの地番図には入っていません'],
   ['大阪府 河川防災情報', RIVER_PAGE, '水位・雨量・避難情報'],
   ['大阪府 土砂災害の防災情報', 'https://www.osaka-dosya-portal.net/Map/Index?lang=ja', '土砂災害の危険度'],
   ['和泉市 河川カメラ', 'http://153.142.34.140/BO-SAI/camera/', '暗号化されていない（http）ページです'],
@@ -601,7 +640,7 @@ $('btnInfo').addEventListener('click', () => {
     <h3>渋滞・規制の時刻</h3>
     <p class="note">「14:05 に取得」は、このサイトが情報を受け取った時刻です。道路の状況を調べた時刻ではありません。開いている間は5分ごとに更新し、30分ほど操作がないと更新を休みます。</p>
     <h3>出典</h3>
-    <p class="note">地図、住所：国土地理院／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印の位置：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
+    <p class="note">地図、住所：国土地理院／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印の位置：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／地番図と写真の地番：<a href="https://www.city.kawachinagano.lg.jp/soshiki/25/3461.html" target="_blank" rel="noopener">「地番図データ（2026年1月1日時点）」（河内長野市）</a>を加工して作成（CC BY 4.0）。参考図のため、土地の境界や権利を示すものではありません／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
     <p class="note">各機関の公開情報をまとめて表示する非公式のサイトです。機器の故障や通信の遅れで、実際と異なる場合があります。運転中は操作しないでください。</p>`);
 });
