@@ -611,7 +611,7 @@ updateFar();
 
 function renderFilters() {
   if (state.mode === 'hazard') {
-    if (!$('filters').querySelector('[data-menu]')) $('filters').innerHTML = '<button type="button" data-menu aria-expanded="false" aria-controls="hazardMenu">表示項目選択</button>';
+    if (!$('filters').querySelector('[data-menu]')) $('filters').innerHTML = '<button type="button" data-menu aria-expanded="false" aria-controls="hazardMenu">表示項目選択</button><a class="mizu" href="3d/" data-3d>3D表示へ</a>';
     renderHazardMenu();
     return;
   }
@@ -621,6 +621,14 @@ function renderFilters() {
 }
 $('filters').addEventListener('click', (e) => {
   if (e.target.closest('[data-menu]')) { showHazardMenu($('hazardMenu').hidden); return; }
+  const to3d = e.target.closest('[data-3d]');
+  if (to3d) { // 見ている場所を渡す。「#」の後ろは、サーバーには送られない
+    const { lat, lng } = map.getCenter();
+    const at = `#lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&z=${map.getZoom()}`;
+    to3d.href = `3d/${at}`;
+    history.replaceState(null, '', at); // ブラウザの「戻る」でも、同じ場所に戻れるようにする
+    return;
+  }
   const b = e.target.closest('[data-type]');
   if (!b) return;
   const id = b.dataset.type;
@@ -1018,8 +1026,16 @@ document.addEventListener('visibilitychange', () => {
   } else touched();
 });
 
+// 3D表示から戻ったときは、「ハザードマップ等」で同じ場所を開く
+const from3d = new URLSearchParams(location.hash.slice(1));
+const [backLat, backLng, backZoom] = ['lat', 'lng', 'z'].map((k) => Number(from3d.get(k)));
+const isBack = Boolean(MODES.hazard && backLat && backLng && backZoom);
 renderFilters();
-selectMode('road');
+selectMode(isBack ? 'hazard' : 'road');
+if (isBack) {
+  map.setView([backLat, backLng], Math.min(backZoom, map.getMaxZoom()), { animate: false });
+  history.replaceState(null, '', location.pathname + location.search); // 次に開いたときは、いつもの画面から始める
+}
 loadGoogle();
 loadWarnings();
 loadSpotWeather();
