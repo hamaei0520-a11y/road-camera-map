@@ -7,18 +7,20 @@
 <title>3D地図（試験版）</title>
 <base href="../">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" integrity="sha256-+T/hjl2XrgJTzSRmeB5fsPRFBPiVBrjXputZE8EKXwg=" crossorigin>
-<link rel="stylesheet" href="mizutama.css">
 <style>
   :root { --navy: #17324d; --line: #d5dce3; --green: #00662b; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body { display: flex; flex-direction: column; font: 14px/1.5 "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; color: #1d2733; }
   #map { flex: 1; min-height: 0; }
-  #items { position: absolute; z-index: 2; top: 10px; left: 10px; right: 58px; display: flex; flex-wrap: wrap; gap: 6px; }
+  #items { position: absolute; z-index: 2; top: 10px; left: 10px; right: 58px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+  #items > * { pointer-events: auto; } /* ボタンのすき間でも、地図を動かせるようにする */
   button { font: inherit; }
   #items button, #bar button { min-height: 36px; padding: 0 11px; border: 1.5px solid var(--navy); border-radius: 18px; background: #fff; color: var(--navy); font-weight: 700; font-size: 13px; }
   #items button[aria-pressed=true], #bar button[aria-pressed=true] { background: var(--navy); color: #fff; }
-  #items .mizu { min-height: 36px; padding: 0 12px; font-size: 13px; letter-spacing: 0; }
+  /* 2D表示に戻る：入り切りのボタンとまぎれないよう、下の段に離して置く */
+  #items::after { content: ""; order: 1; flex-basis: 100%; }
+  #back { order: 2; display: flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid var(--navy); border-radius: 20px; background: #fff; color: var(--navy); font-size: 16px; font-weight: 700; line-height: 1; text-decoration: none; }
   #bar { padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
   #bar .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
   #bar .row span { margin-right: auto; font-weight: 700; }
@@ -35,7 +37,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="items"><a id="back" class="mizu" href="./">元の地図へ</a></div>
+<div id="items"><a id="back" href="./">2D表示に戻る</a></div>
 <div id="bar">
   <p id="note">読み込んでいます…</p>
   <p id="warn" class="ng" role="status" hidden></p>
