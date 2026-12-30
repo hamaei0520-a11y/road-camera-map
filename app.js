@@ -30,6 +30,9 @@ const map = L.map('map', { zoomControl: false, minZoom: 6, maxZoom: 18 }).setVie
 map.attributionControl.setPrefix('');
 map.createPane('weather').style.zIndex = 350;
 map.createPane('traffic').style.zIndex = 360;
+map.createPane('photo').style.zIndex = 210;
+map.createPane('hazard').style.cssText = 'z-index: 300; pointer-events: none;';
+map.createPane('douro').style.zIndex = 352;
 map.createPane('chiban').style.cssText = 'z-index: 355; pointer-events: none;';
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
@@ -239,27 +242,151 @@ const MODES = {
     layer: (f, v) => jmaTile('snow', f, v),
   },
 };
-// chiban.js を読めなかったときは、地番図のボタンを出さない（ほかの機能は使える）
+// chiban.js や hazard.js を読めなかったときは、その項目を出さない（ほかの機能は使える）
 const hasChiban = typeof ChibanLayer === 'function';
-if (hasChiban) MODES.chiban = { label: '地番図', base: () => 'pale' };
+const hasHazard = typeof HazardLayer === 'function' && typeof KISEI !== 'undefined';
+if (hasChiban || hasHazard) MODES.hazard = { label: 'ハザードマップ等', base: () => 'pale' };
+
+// 「ハザードマップ等」で重ねるもの。選んだ内容は保存し、次に開いたときも引き継ぐ
+const HAZARD_ITEMS = {
+  ...(hasHazard && {
+    flood: ['洪水・内水', '想定最大規模', '<path d="M2 8c3-3 5-3 8 0s5 3 8 0l4-2M2 14c3-3 5-3 8 0s5 3 8 0l4-2M2 20c3-3 5-3 8 0s5 3 8 0l4-2"/>'],
+    dosha: ['土砂災害', '警戒区域', '<path d="M2 20L9 5l4 8M12 20h10M11 13l3 3M16 12h.01M19 16h.01M15 19.5h.01"/>'],
+    road: ['道路防災情報', '規制・冠水', '<path d="M8 3L4 21M16 3l4 18M12 4v3M12 11v3M12 18v3"/>'],
+  }),
+  ...(hasChiban && { chiban: ['地番図', '河内長野市のみ', '<path d="M3 4h18v16H3zM3 11h10M13 4v16M13 14h8"/>'] }),
+  ...(hasHazard && { photo: ['航空写真', '濃さを調整', '<path d="M3 6h4l2-2h6l2 2h4v14H3z"/><circle cx="12" cy="13" r="4"/>'] }),
+};
+const hazard = { flood: true, dosha: true, road: true, chiban: true, photo: false, clear: 0, ...store.get('hazard', {}) }; // clear：航空写真の透過率（%）
+const hazardLayers = {};
+
+function updateHazard() {
+  const on = state.mode === 'hazard';
+  const wanted = {};
+  const opacity = hasHazard && (hazard.photo ? HAZARD_OPACITY_PHOTO : HAZARD_OPACITY);
+  if (on && hasHazard) {
+    for (const [id, names] of Object.entries(HAZARD_TILES)) {
+      if (hazard[id]) for (const name of names) wanted[name] = () => new HazardLayer(name, opacity, renderHazardSub);
+    }
+    if (hazard.photo) wanted.photo = () => photoLayer(1 - hazard.clear / 100);
+    if (hazard.road) wanted.road = () => douroLayer(openKisei, openKansui);
+  }
+  for (const id of Object.keys(hazardLayers)) {
+    if (wanted[id]) continue;
+    map.removeLayer(hazardLayers[id]);
+    delete hazardLayers[id];
+  }
+  for (const [id, make] of Object.entries(wanted)) {
+    if (!hazardLayers[id]) hazardLayers[id] = make().addTo(map);
+    else if (hazardLayers[id] instanceof HazardLayer) hazardLayers[id].setOpacity(opacity);
+  }
+  // この画面では、道路・動画・地点情報・河川の印をいつも全部出す。ほかの画面に戻ると、前の選び方に戻る
+  for (const id of Object.keys(TYPES)) {
+    if (on || visible[id] !== false) groups[id].addTo(map); else map.removeLayer(groups[id]);
+  }
+}
+
+const reopen = (href, text) => `<a class="btn main" href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+const facts = (rows) => `<dl class="info">${rows.filter((x) => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+function openKisei(item) {
+  openSheet('事前通行規制区間', `${facts([
+    ['路線', item.road], ['区間', item.from === item.to ? item.from : `${item.from} 〜 ${item.to}`], ['基準', item.rule], ['観測所', item.at]])}
+    <p class="alert old">雨がこの基準に達すると、通行止めになる区間です。いま通行止めという意味ではありません。</p>
+    <div class="btns">${reopen(jarticUrl(), 'いまの規制をJARTICで見る')}<a class="btn" href="${DOURO_PAGE}attachment/${item.id}.pdf" target="_blank" rel="noopener">説明票（PDF）</a></div>
+    <p class="note">令和元年12月時点の情報です。基準や区間は変わっている場合があります。出典：「道路防災情報Webマップ」（近畿地方整備局）を加工して作成</p>`);
+}
+function openKansui(item) {
+  openSheet('道路の冠水想定箇所', `${facts([['場所', item.name], ['路線', item.road], ['市町村', item.city]])}
+    <p class="alert old">まわりより低く、大雨のときに水がたまるおそれがある所です。いま冠水しているという意味ではありません。</p>
+    <div class="btns"><a class="btn" href="${DOURO_PAGE}attachment/${item.id}.pdf" target="_blank" rel="noopener">説明票（PDF）</a></div>
+    <p class="note">令和元年6月時点の情報です。出典：「道路防災情報Webマップ」（近畿地方整備局）を加工して作成</p>`);
+}
+
+// 「重ねるハザードマップ」を、いま見ている場所で開く
+const hazardUrl = () => {
+  const c = map.getCenter();
+  const layers = ['dosha_keikai_jisuberi', 'dosha_keikai_dosekiryu', 'dosha_keikai_kyukeisha', 'tameike_raster', 'naisui_raster', 'flood_list_l2', 'jizenkisei_00_multi', 'kansui_multi'];
+  return 'https://disaportal.gsi.go.jp/maps/index.html?' + new URLSearchParams({
+    ll: `${c.lat.toFixed(6)},${c.lng.toFixed(6)}`, z: Math.min(17, Math.round(map.getZoom())), base: 'pale',
+    ls: layers.map((x) => `${x},0.8`).join('|'), disp: '1'.repeat(layers.length),
+  });
+};
+function openHazardLegend() {
+  const box = (c) => `<i style="background:${c}"></i>`;
+  openSheet('色の意味', `<h3>洪水・内水（想定される水の深さ）</h3>
+    <ul class="colors">${DEPTH_LEGEND.map(([c, t]) => `<li>${box(c)}${t}</li>`).join('')}</ul>
+    <p class="note">想定しうる最大の大雨のときの深さです。内水は、下水道や水路からあふれる水のことです。内水のデータは、このあたりでは堺市などの分だけです。河内長野市と和泉市の分はほとんど載っていないので、色がなくても安全とは限りません。</p>
+    <h3>土砂災害</h3>
+    <table class="colors"><tr><th></th><th>警戒区域</th><th>特別警戒区域</th></tr>
+      ${DOSHA_LEGEND.map(([t, a, b]) => `<tr><th>${t}</th><td>${box(a)}</td><td>${box(b)}</td></tr>`).join('')}</table>
+    <h3>道路防災情報</h3>
+    <ul class="colors wide"><li><i class="line"></i>事前通行規制区間（大雨で通行止めになる区間）</li><li><i class="mark">${KANSUI_ICON}</i>冠水想定箇所（大雨で水がたまるおそれのある所）</li></ul>
+    <p class="note">線や三角をタップすると、くわしい内容が出ます。このサイトの道路防災情報は、河内長野市・和泉市とその周辺の分だけです。</p>
+    <div class="btns">${reopen(hazardUrl(), '重ねるハザードマップを開く')}</div>
+    <p class="note">地図を重ねると少し色が変わって見えます。最新で正確な内容は、各市のハザードマップで確かめてください。不動産取引の重要事項説明には使えません。</p>`);
+}
+
+function renderHazardMenu() {
+  $('hazardMenu').innerHTML = `<div class="items">${Object.entries(HAZARD_ITEMS).map(([id, [name, note, icon]]) =>
+    `<button type="button" data-item="${id}" aria-pressed="${Boolean(hazard[id])}"><svg viewBox="0 0 24 24">${icon}</svg>${name}<small>${note}</small></button>`).join('')}</div>
+    <div class="btns">${hasHazard ? '<button class="btn" type="button" data-legend>色の意味</button>' : ''}<button class="btn" type="button" data-close>閉じる</button></div>`;
+}
+function showHazardMenu(open) {
+  $('hazardMenu').hidden = !open;
+  $('filters').querySelector('[data-menu]')?.setAttribute('aria-expanded', open);
+}
+$('hazardMenu').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  const id = t.dataset.item;
+  if (id) {
+    hazard[id] = !hazard[id];
+    t.setAttribute('aria-pressed', hazard[id]);
+    store.set('hazard', hazard);
+    updateHazard();
+    updateChiban();
+    renderHazardSub();
+  } else if ('legend' in t.dataset) openHazardLegend();
+  else {
+    showHazardMenu(false);
+    $('filters').querySelector('[data-menu]')?.focus({ preventScroll: true });
+  }
+});
+
+// 下の欄：読み込みの失敗、地番図の案内、航空写真の透過率
+const slimRow = (text, button = '') => `<div class="row slim"><span class="grow">${text}</span>${button}</div>`;
+function renderHazardSub() {
+  if (state.mode !== 'hazard') return;
+  const failed = Object.values(hazardLayers).some((x) => x.failed?.());
+  const rows = (failed ? slimRow('<b>ハザード情報の一部を取得できませんでした。</b>色がなくても安全とは限りません。', '<button class="btn" type="button" data-hazard-retry>再読み込み</button>') : '')
+    + (chibanLayer ? chibanSub() : '');
+  const slider = Boolean(hazardLayers.photo);
+  // つまみを動かしている途中で作り直すと、指が外れてしまうので、案内の部分だけを入れ替える
+  if (!$('hazardRows') || Boolean($('clear')) !== slider) {
+    $('sub').innerHTML = `<div id="hazardRows"></div>${slider ? `<div class="row slim"><label for="clear">航空写真の透過率</label>
+      <input type="range" id="clear" min="0" max="100" value="${hazard.clear}"><output id="clearText" for="clear">${hazard.clear}%</output></div>` : ''}`;
+  }
+  $('hazardRows').innerHTML = rows;
+  if (!rows && !slider) $('sub').innerHTML = '';
+}
 
 let chibanLayer = null;
 let chibanStatus = '';
 function updateChiban() {
-  const want = state.mode === 'chiban';
+  const zoom = state.mode === 'hazard' && hasChiban ? CHIBAN_MAX_ZOOM : 18; // 地番を消しても、この画面では大きく拡大できるままにする
+  if (map.getMaxZoom() !== zoom) map.setMaxZoom(zoom);
+  const want = state.mode === 'hazard' && hasChiban && hazard.chiban;
   if (want === Boolean(chibanLayer)) return;
   if (want) {
-    map.setMaxZoom(CHIBAN_MAX_ZOOM);
     chibanStatus = '';
     chibanLayer = new ChibanLayer((status) => {
       if (status === chibanStatus) return;
       chibanStatus = status;
-      if (state.mode === 'chiban') renderSub();
+      renderHazardSub();
     }).addTo(map);
   } else {
     map.removeLayer(chibanLayer);
     chibanLayer = null;
-    map.setMaxZoom(18);
   }
 }
 const OPEN_DATA = 'https://www.city.kawachinagano.lg.jp/soshiki/25/3461.html'; // 河内長野市オープンデータ（地番図データの提供元）
@@ -280,18 +407,18 @@ async function zoomChiban(button) {
   if (to) map.setView(to, Math.max(map.getZoom(), CHIBAN_GO_ZOOM));
   else {
     chibanStatus = 'error';
-    renderSub();
+    renderHazardSub();
   }
 }
 const IZUMI_CHIBAN = 'https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html';
 function chibanSub() {
-  const row = (text, button = '') => `<div class="row slim"><span class="grow">${text}</span>${button}</div>`;
-  if (chibanStatus === 'far') return row('拡大すると地番が出ます（河内長野市のみ）', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
-  if (chibanStatus === 'line') return row('もう少し拡大すると地番が出ます', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
+  const row = slimRow;
+  if (chibanStatus === 'far') return row('拡大すると地番図が出ます（河内長野市のみ）', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
+  if (chibanStatus === 'line') return row('もう少し拡大すると、地番図の番号が出ます', '<button class="btn" type="button" data-chiban="zoom">拡大する</button>');
   if (chibanStatus === 'loading') return row('地番図を読み込んでいます…');
   if (chibanStatus === 'error') return row('地番図を取得できませんでした。通信状況を確認してください。', '<button class="btn" type="button" data-chiban="retry">再読み込み</button>');
-  if (chibanStatus === 'none') return row('ここは河内長野市の外です', '<button class="btn" type="button" data-chiban="zoom">最寄りの市内へ</button>');
-  return row('2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。');
+  if (chibanStatus === 'none') return row('地番図があるのは河内長野市だけです', '<button class="btn" type="button" data-chiban="zoom">最寄りの市内へ</button>');
+  return row('地番図は2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。');
 }
 
 const state = { mode: 'road', variant: null, frames: [], index: 0, start: 0, layer: null, token: 0 };
@@ -315,7 +442,9 @@ async function selectMode(id, variant, toLatest = false) {
   renderModes();
   setBase(mode.base());
   updateTraffic();
+  updateHazard();
   updateChiban();
+  renderFilters();
   if (!mode.frames) {
     clearWeather();
     renderSub();
@@ -358,7 +487,7 @@ function renderSub() {
     $('sub').innerHTML = `${note ? `<div class="row note">${esc(note)}</div>` : ''}${google ? `<div class="row">${google}</div>` : ''}<div class="row">${links}</div>`;
     return;
   }
-  if (!mode.frames) { $('sub').innerHTML = state.mode === 'chiban' ? chibanSub() : ''; return; }
+  if (!mode.frames) { renderHazardSub(); return; }
   const colors = mode.legend?.(state.variant);
   const seg = mode.variants.length > 1
     ? `<div class="seg">${mode.variants.map((v) => `<button type="button" data-variant="${esc(v.id)}" aria-pressed="${v.id === state.variant}">${esc(v.label)}</button>`).join('')}</div>` : '';
@@ -407,6 +536,10 @@ $('sub').addEventListener('click', (e) => {
   else if ('reload' in t.dataset) reloadTraffic();
   else if (t.dataset.chiban === 'zoom') zoomChiban(t);
   else if (t.dataset.chiban === 'retry') chibanLayer?.retry();
+  else if ('hazardRetry' in t.dataset) {
+    for (const layer of Object.values(hazardLayers)) if (layer.failed?.()) layer.redraw();
+    renderHazardSub();
+  }
   else if (t.dataset.overlay) {
     trafficOn[t.dataset.overlay] = trafficOn[t.dataset.overlay] === false;
     store.set('traffic', trafficOn);
@@ -417,7 +550,15 @@ $('sub').addEventListener('click', (e) => {
   else if ('yahoo' in t.dataset) t.href = yahooMapUrl();
 });
 let timeTimer;
+let clearTimer;
 $('sub').addEventListener('input', (e) => {
+  if (e.target.id === 'clear') {
+    hazard.clear = Number(e.target.value);
+    $('clearText').textContent = `${hazard.clear}%`;
+    hazardLayers.photo?.setOpacity(1 - hazard.clear / 100);
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => store.set('hazard', hazard), 300);
+  }
   if (e.target.id !== 'time') return;
   const n = Number(e.target.value);
   $('when').textContent = state.frames[n].label;
@@ -465,10 +606,17 @@ map.on('zoomend', updateFar);
 updateFar();
 
 function renderFilters() {
+  if (state.mode === 'hazard') {
+    if (!$('filters').querySelector('[data-menu]')) $('filters').innerHTML = '<button type="button" data-menu aria-expanded="false" aria-controls="hazardMenu">表示項目選択</button>';
+    renderHazardMenu();
+    return;
+  }
+  showHazardMenu(false);
   $('filters').innerHTML = Object.entries(TYPES).map(([id, t]) =>
     `<button type="button" data-type="${id}" aria-pressed="${visible[id] !== false}" style="--c:${t.color}"><i></i>${t.short}</button>`).join('');
 }
 $('filters').addEventListener('click', (e) => {
+  if (e.target.closest('[data-menu]')) { showHazardMenu($('hazardMenu').hidden); return; }
   const b = e.target.closest('[data-type]');
   if (!b) return;
   const id = b.dataset.type;
@@ -647,6 +795,8 @@ const LINKS = [
   ['気象庁 警報・注意報（大阪府）', $('warn').href, '画面の上の欄が隠れた後に確かめるとき'],
   ['河内長野市オープンデータ', OPEN_DATA, 'このサイトの地番図と写真の地番に使っているデータ'],
   ['和泉市 地番参考図', IZUMI_CHIBAN, '図面のファイル。このサイトの地番図には入っていません'],
+  ['重ねるハザードマップ（国土交通省・国土地理院）', 'https://disaportal.gsi.go.jp/', '洪水・土砂災害など。ため池の浸水想定はこちらで見られます'],
+  ['道路防災情報Webマップ（近畿地方整備局）', 'https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html', '大雨で通行止めになる区間、冠水想定箇所'],
   ['大阪府 河川防災情報', RIVER_PAGE, '水位・雨量・避難情報'],
   ['大阪府 土砂災害の防災情報', 'https://www.osaka-dosya-portal.net/Map/Index?lang=ja', '土砂災害の危険度'],
   ['和泉市 河川カメラ', 'http://153.142.34.140/BO-SAI/camera/', '暗号化されていない（http）ページです'],
@@ -661,7 +811,7 @@ $('btnInfo').addEventListener('click', () => {
     <h3>渋滞・規制の時刻</h3>
     <p class="note">「14:05 に取得」は、このサイトが情報を受け取った時刻です。道路の状況を調べた時刻ではありません。開いている間は5分ごとに更新し、30分ほど操作がないと更新を休みます。</p>
     <h3>出典</h3>
-    <p class="note">地図、住所：国土地理院／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印の位置：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／地番図と写真の地番：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ「地番図データ（2026年1月1日時点）」</a>を加工して作成（CC BY 4.0）。参考図のため、土地の境界や権利を示すものではありません／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
+    <p class="note">地図、航空写真、住所：国土地理院／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印の位置：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／地番図と写真の地番：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ「地番図データ（2026年1月1日時点）」</a>を加工して作成（CC BY 4.0）。参考図のため、土地の境界や権利を示すものではありません／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
     <p class="note">各機関の公開情報をまとめて表示する非公式のサイトです。機器の故障や通信の遅れで、実際と異なる場合があります。運転中は操作しないでください。</p>`);
 });

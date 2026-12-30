@@ -57,6 +57,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #filters button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 #filters button[aria-pressed="true"] i { background: var(--c); }
 
+/* 「ハザードマップ等」の表示項目選択 */
+#filters [data-menu] { color: var(--navy); font-size: 14px; font-weight: 700; border-color: var(--navy); }
+#filters [data-menu]::after { content: "▼"; font-size: 10px; }
+#filters [data-menu][aria-expanded="true"] { background: var(--navy); color: #fff; }
+#filters [data-menu][aria-expanded="true"]::after { content: "▲"; }
+#hazardMenu {
+  width: min(300px, calc(100vw - 74px)); margin-left: 10px; padding: 10px;
+  border-radius: 12px; background: var(--panel); box-shadow: var(--shadow);
+}
+#hazardMenu .items { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#hazardMenu .items button {
+  display: flex; flex-direction: column; align-items: center; padding: 6px 1px; border: 2px solid var(--line); border-radius: 9px;
+  background: #f1f3f5; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.3; letter-spacing: -.02em;
+}
+#hazardMenu .items small { font-size: 10px; font-weight: 400; }
+#hazardMenu .items svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#hazardMenu .items button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: #fff; }
+#hazardMenu .btns { margin: 8px 0 0; }
+#hazardMenu .btn { flex: 1; min-height: 38px; padding: 0 6px; font-size: 13px; }
+
 /* 右側のボタン */
 #side {
   position: fixed; z-index: 10; right: 10px; top: calc(env(safe-area-inset-top) + 100px);
@@ -112,6 +132,10 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 #sub .slim { min-height: 24px; font-size: 12px; line-height: 1.35; }
 #sub .slim .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
 
+#sub .slim label { white-space: nowrap; }
+#sub .slim output { width: 3em; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+#hazardRows:not(:empty) + .row { margin-top: 2px; }
+
 #trafficStatus { color: var(--muted); font-size: 12px; line-height: 1.45; }
 #trafficStatus b { color: var(--ink); }
 #trafficStatus.bad { padding: 7px 7px 7px 10px; border-radius: 8px; background: #fff3bf; color: #5c4400; }
@@ -153,6 +177,8 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
   position: absolute; left: 6px; top: 6px; width: 24px; height: 24px; border-radius: 5px; background: var(--c); color: #fff;
   border: 2px solid #fff; box-shadow: var(--shadow); font: 700 13px/20px sans-serif; text-align: center;
 }
+.kansui svg { display: block; width: 30px; height: 30px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+.far .kansui svg { width: 18px; height: 18px; margin: 6px; }
 .me { width: 16px; height: 16px; border-radius: 50%; background: #1c7ed6; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(28,126,214,.25); }
 .leaflet-control-attribution { font-size: 10px; }
 
@@ -194,6 +220,17 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .howto p { margin: 0; font-size: 16px; line-height: 1.6; }
 .howto p + p { margin-top: 8px; }
 .howto svg { width: 1.25em; height: 1.25em; margin: 0 1px; vertical-align: -0.25em; fill: none; stroke: var(--navy); stroke-width: 2; stroke-linecap: round; }
+/* ハザードマップの色の意味 */
+.colors { margin: 6px 0; padding: 0; list-style: none; font-size: 13px; }
+ul.colors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+ul.colors.wide { grid-template-columns: 1fr; }
+ul.colors li { display: flex; align-items: center; gap: 8px; }
+.colors i { flex: none; display: inline-block; width: 44px; height: 20px; border: 1px solid rgba(0, 0, 0, .25); vertical-align: middle; }
+.colors i.line { height: 8px; border: 2px solid #fff; background: #ee272f; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+.colors i.mark { height: 24px; border: 0; text-align: center; }
+.colors .mark svg { width: 24px; height: 24px; }
+table.colors { border-collapse: collapse; }
+table.colors th { padding: 4px 12px 4px 0; font-weight: 400; text-align: left; white-space: nowrap; }
 .links { list-style: none; margin: 0; padding: 0; }
 .links a { display: block; padding: 11px 0; border-bottom: 1px solid var(--line); color: #1259a0; }
 .links small { display: block; color: var(--muted); }
