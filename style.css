@@ -88,6 +88,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 #side svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
+#side .dot, .howto .dot { fill: #1e9bff; stroke: none; } /* 現在地ボタンの中の、明るい青の点 */
+/* 虫眼鏡は、現在地ボタンの上に少し離して置く。右上の空いている所に入れ、現在地ボタンの位置は変えない */
+#side:has(#btnFind:not([hidden])) { top: calc(env(safe-area-inset-top) + 42px); }
+#btnFind { margin-bottom: 6px; }
+
 /* 下部：地図の種類 */
 #bottom {
   position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; background: var(--panel);
@@ -308,3 +313,44 @@ a.news {
 #sheetBody a.news h3 { margin: 0 0 8px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
 a.news h3 i { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 5px; background: #b8327a; color: #fff; font-size: 13px; font-style: normal; }
 a.news .btn { width: 100%; margin-top: 8px; }
+
+/* 場所の検索（kensaku.js） */
+#find {
+  position: fixed; z-index: 12; top: calc(env(safe-area-inset-top) + 8px); left: 10px; right: 10px; max-width: 480px;
+  padding: 8px; border-radius: 12px; background: var(--panel); box-shadow: 0 3px 14px rgba(23, 50, 77, .38);
+}
+#find .bar { display: flex; align-items: center; gap: 6px; }
+#findText {
+  flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid #8fa1b3; border-radius: 8px; background: #fff; color: var(--ink);
+  font: inherit; font-size: 16px; -webkit-appearance: none; appearance: none;
+} /* 16px未満にすると、iPhoneで画面が勝手に拡大する */
+#findText::-webkit-search-cancel-button { display: none; }
+#find .btn { min-height: 44px; padding: 0 14px; }
+#findClose {
+  flex: none; width: 40px; height: 44px; border: 0; font-size: 0;
+  background: center / 20px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3l18 18M21 3L3 21' stroke='%2317324d' stroke-width='3.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+#findNote { padding: 8px 4px 0; font-size: 13.5px; line-height: 1.5; }
+#findNote:empty { display: none; }
+#findNote b { font-size: 15px; }
+#findNote small { display: block; color: var(--muted); font-size: 12.5px; }
+#findNote .btns { margin: 8px 0 0; }
+#findNote .btn { min-height: 40px; font-size: 13.5px; }
+#findList { max-height: 27dvh; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
+#findList:empty { display: none; }
+#findList button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 5px 4px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font-size: 14.5px; line-height: 1.35; }
+#findList small { display: block; color: var(--muted); font-size: 12px; }
+#findList i, .findpin b {
+  flex: none; display: grid; place-items: center; min-width: 26px; height: 26px; border-radius: 13px; background: #e01e37; color: #fff; font: 700 13px/1 sans-serif;
+}
+.findpin b { position: absolute; left: 50%; top: 50%; min-width: 28px; height: 28px; border-radius: 14px; border: 2px solid #fff; transform: translate(-50%, -50%); box-shadow: var(--shadow); }
+.findpin em {
+  position: absolute; left: 50%; top: 100%; max-width: 11em; overflow: hidden; transform: translate(-50%, -4px); padding: 0 5px; border-radius: 6px; background: #fff; color: #8f1022;
+  font: 700 11px/16px sans-serif; white-space: nowrap; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+}
+/* 見つけた場所を、3回ゆっくり点滅させる（長さは kensaku.js の FIND_BLINK と合わせる） */
+@keyframes find-blink { 0%, 100% { opacity: 0; } 35%, 65% { opacity: 1; } }
+.find-blink { animation: find-blink 1.1s ease-in-out 3 both; }
+.findspot { pointer-events: none; }
+.findspot b { position: absolute; inset: 9px; border: 3px solid #fff; border-radius: 50%; background: #e01e37; box-shadow: 0 0 0 2px #e01e37, 0 0 0 11px rgba(224, 30, 55, .28); }
+@media (prefers-reduced-motion: reduce) { .find-blink { animation: none; } }

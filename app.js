@@ -844,7 +844,7 @@ $('sheetBody').addEventListener('click', (e) => {
   const b = e.target.closest('[data-list]');
   if (b) openList(b.dataset.list);
 });
-$('btnList').addEventListener('click', () => openList('road'));
+$('sheetBody').addEventListener('click', (e) => { if (e.target.closest('[data-open-list]')) openList('road'); }); // 「i」の画面の中のボタン
 
 // ---------- 関連リンク ----------
 const LINKS = [
@@ -864,16 +864,18 @@ const LINKS = [
   ['和泉市 河川カメラ', 'http://153.142.34.140/BO-SAI/camera/', '暗号化されていない（http）ページです'],
 ];
 $('btnInfo').addEventListener('click', () => {
-  openSheet('関連リンクと出典', `<section class="howto"><h3>写真を送るには</h3>
+  openSheet('操作説明・カメラ一覧・出典等', `<section class="howto"><h3>写真を送るには</h3>
     <p>地図の印のない所をタップするか、右上の現在地のボタン（${$('btnLocate').innerHTML.trim()}）を押して、「写真を撮る」か「写真を選ぶ」をタップすると、地図等が追加された写真画像が作成されます。</p>
     <p>その後、LINEやLoGoチャットなどで送信先を指定すると、作成された画像を送付できます。</p>
     <p>なお、撮影した写真が勝手に保存されたり投稿されることはありません。</p></section>
+    <div class="btns"><button class="btn" type="button" data-open-list>カメラ一覧を見る</button></div>
+    <h3>関連リンク</h3>
     <ul class="links">${LINKS.map(([n, u, d]) =>
     `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}<small>${esc(d)}</small></a></li>`).join('')}</ul>
     <h3>渋滞・規制の時刻</h3>
     <p class="note">「14:05 に取得」は、このサイトが情報を受け取った時刻です。道路の状況を調べた時刻ではありません。開いている間は5分ごとに更新し、30分ほど操作がないと更新を休みます。</p>
     <h3>出典</h3>
-    <p class="note">地図、航空写真、住所：国土地理院／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースの住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースの和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印の位置：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／地番図と写真の地番：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ「地番図データ（2026年1月1日時点）」</a>を加工して作成（CC BY 4.0）。参考図のため、土地の境界や権利を示すものではありません／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
+    <p class="note">地図、航空写真、住所：国土地理院／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／地番図、写真の地番、場所の検索の河内長野市の地番：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ「地番図データ（2026年1月1日時点）」</a>を加工して作成（CC BY 4.0）。参考図のため、土地の境界や権利を示すものではありません／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
     <p class="note">各機関の公開情報をまとめて表示する非公式のサイトです。機器の故障や通信の遅れで、実際と異なる場合があります。運転中は操作しないでください。</p>`);
 });
