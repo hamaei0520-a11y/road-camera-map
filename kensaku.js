@@ -1,7 +1,8 @@
 'use strict';
 // 場所の検索。施設の名前、住所（〇丁目〇番〇号）、地番から探し、地図をそこへ動かす。
-// データは kensaku/ の4つで、.claude/tools/kensaku/ で作る。検索のボタンを押したときに読む。
+// データは kensaku/ の5つで、.claude/tools/kensaku/ で作る。検索のボタンを押したときに読む。
 //   shisetsu.json＝施設　machi.json＝町の目次　banchi.bin＝番地の位置（探す町の分だけ読む）　yomi.json＝漢字の読み
+//   ban.json＝番地の一覧に抜けている「番」の位置と、住所の分かっている施設
 // 探す言葉は、このサイトの中で調べる。見つからないときだけ、国土地理院の住所検索に送る。
 
 // ---------- 言葉をそろえる ----------
@@ -66,7 +67,7 @@ function findItem(name, yomi, kind, place, y, x, alias = [], rings = []) {
 }
 async function loadFinder() {
   finder.job ||= (async () => {
-    const [shop, machi, yomi, ...area] = await Promise.all([findJson(`${FIND_DIR}shisetsu.json`), findJson(`${FIND_DIR}machi.json`), findJson(`${FIND_DIR}yomi.json`),
+    const [shop, machi, yomi, ban, ...area] = await Promise.all([findJson(`${FIND_DIR}shisetsu.json`), findJson(`${FIND_DIR}machi.json`), findJson(`${FIND_DIR}yomi.json`), findJson(`${FIND_DIR}ban.json`),
       ...['27216', '27219'].map((c) => findJson(`kyokai/${c}.json`))]);
     finder.kinds = shop.kinds.map(([label, words, weight]) => ({ label, weight, words: words.split(' ').filter(Boolean).map(findFold) }));
     finder.items = shop.items.map(([name, y, k, p, lat, lng, alias, ...rings]) => {
@@ -75,6 +76,8 @@ async function loadFinder() {
       const item = findItem(name, y, finder.kinds[k], { city: inCity || '', text: inCity ? place.slice(1) : place }, lat, lng, alias, rings);
       return item;
     });
+    finder.ban = ban.ban;
+    finder.owners = new Map(Object.entries(ban.nushi).map(([k, name]) => [k, finder.items.find((it) => it.name === name)]).filter(([, it]) => it));
     finder.machi = machi;
     finder.towns = machi.towns.map(([city, name, y, at, size, y0, x0]) => {
       const m = name.match(/^(.*?)([一二三四五六七八九十]+)丁目$/);
@@ -277,7 +280,7 @@ function findSplit(text) {
   if (!m) return null;
   let [, head, tail] = m;
   if (tail && !new RegExp(N).test(tail)) { head += tail; tail = ''; }
-  const flags = { banchi: /番地|地番/.test(tail), go: /号|番\d/.test(tail) };
+  const flags = { banchi: /番地|地番/.test(tail), go: /号|番\d/.test(tail), ban: /番$/.test(tail) };
   tail = tail.replace(new RegExp(N, 'g'), (x) => findNumber(x));
   const chome = tail.match(/^(\d+)丁目?/);
   if (chome) tail = tail.slice(chome[0].length);
@@ -339,6 +342,16 @@ async function findTownArea(towns, title, note = '') {
   }
   return { title, sub: FIND_CITY[towns[0].city], area: { rings, points }, note };
 }
+// 「番」の位置だけが分かっているとき（ban.json）の、まわりを囲む丸
+function findCircles([radius, ...at]) {
+  const rings = [];
+  for (let i = 0; i < at.length; i += 2) {
+    const ring = [];
+    for (let k = 0; k < 24; k++) { const w = k * Math.PI / 12; ring.push(at[i] + Math.sin(w) * radius / 1.109, at[i + 1] + Math.cos(w) * radius / 0.918); }
+    rings.push(ring);
+  }
+  return rings;
+}
 // 住所の結果を返す。{ hits: [いちばんの結果], others: [ほかの読み方] }。町が見つからなければ null
 async function findAddress(text) {
   const a = findSplit(text);
@@ -346,11 +359,12 @@ async function findAddress(text) {
   const found = findTowns(a.head, a.city);
   if (!found) return null;
   const groups = [...found.list.reduce((m, t) => m.set(t.city + t.base, [...(m.get(t.city + t.base) || []), t]), new Map()).values()];
-  const hits = [];
+  const hits = []; // own＝書いたとおりの町（と丁目）で見つかったもの（市の番号）　kin＝名前の近い町のもの（市の番号）
+  const later = [];
   const kin = [...found.family.reduce((m, t) => m.set(t.city, [...(m.get(t.city) || []), t]), new Map()).values()]; // 市ごとの、名前の近い町
   if (!a.rest && !a.chome) {
     for (const towns of kin) hits.push({ score: groups.some((g) => g[0].city === towns[0].city) ? 60 : 95, make: () => findTownArea(towns, a.head + `（${[...new Set(towns.map((t) => t.base))].join('・')}）`) });
-  } else if (kin.length && a.rest) groups.push(...kin.map((towns) => Object.assign([...towns], { kin: true })));
+  } else if (kin.length && a.rest) groups.push(...kin.map((towns) => Object.assign([...towns], { kin: towns[0].city })));
   for (const group of groups) {
     const chomes = group.filter((t) => t.chome);
     const plain = group.filter((t) => !t.chome);
@@ -370,26 +384,66 @@ async function findAddress(text) {
       if (!towns.length) continue;
       const base = towns.length > 1 ? towns[0].base : towns[0].name;
       if (!rest) { hits.push({ score: found.sound ? 85 : 95, make: () => findTownArea(towns, base) }); continue; }
+      const tight = findTight(rest);
+      const less = wide ? (kin ? 2 : 25) : 0;
       for (const t of towns) {
         const d = await findChunk(t);
-        const one = (no, p, score, how) => hits.push({ score: score - (wide ? (kin ? 2 : 25) : 0), kin, at: p, make: () => ({ title: `${t.name}${no}`, sub: `${FIND_CITY[t.city]}・${how}`, lat: 34 + p.y / 1e5, lng: 135 + p.x / 1e5, y: p.y, x: p.x, lot: how === '地番' && p.cells ? { town: t.name, no: [no], cells: p.cells } : null }) });
-        const many = (list, score, how) => hits.push({ score: score - (wide ? (kin ? 2 : 25) : 0), kin, at: list[0][1], make: () => ({
-          title: `${t.name}${rest}${how === '住所' ? '番' : ''}`, sub: `${FIND_CITY[t.city]}・${how === '住所' ? 'この番の全体' : `この地番で始まる土地 ${list.length}か所`}`,
-          area: { rings: [], points: list.map(([, p]) => p), lot: how === '地番' && list[0][1].cells ? { town: t.name, no: list.map(([n]) => n), cells: [...new Set(list.flatMap(([, p]) => p.cells))] } : null },
+        const under = (map, no) => [...map].filter(([n]) => findTight(n).startsWith(`${no}-`));
+        const one = (no, p, score, how, more) => hits.push({ score: score - less, kin, at: p, make: () => ({ title: `${t.name}${no}`, sub: `${FIND_CITY[t.city]}・${how}`, lat: 34 + p.y / 1e5, lng: 135 + p.x / 1e5, y: p.y, x: p.x, lot: how === '地番' && p.cells ? { town: t.name, no: [no], cells: p.cells } : null, ...more }) });
+        const many = (no, list, score, how, more) => hits.push({ score: score - less, kin, at: list[0][1], make: () => ({
+          title: `${t.name}${no}${how === '住所' ? '番' : ''}`, sub: `${FIND_CITY[t.city]}・${how === '住所' ? 'この番の全体' : `この地番で始まる土地 ${list.length}か所`}`,
+          area: { rings: [], points: list.map(([, p]) => p), lot: how === '地番' && list[0][1].cells ? { town: t.name, no: list.map(([n]) => n), cells: [...new Set(list.flatMap(([, p]) => p.cells))] } : null }, ...more,
         }) });
-        const tight = findTight(rest);
+        // 番の全体。番地の一覧にないときは、番の位置の一覧（ban.json）を使う。どちらにもなければ false
+        const block = (no, score, more) => {
+          const list = under(d.j, no);
+          const at = finder.ban[t.city + t.name]?.[no];
+          if (list.length) many(no, list, score, '住所', more);
+          else if (at) hits.push({ score: score - less, kin, at: { y: at[1], x: at[2] }, make: () => ({ title: `${t.name}${no}番`, sub: `${FIND_CITY[t.city]}・この番のあたり`, area: { rings: [findCircles(at)], points: [] }, ...more }) });
+          return Boolean(list.length || at);
+        };
+        const before = hits.length;
+        const own = finder.owners.get(t.city + t.name + tight);
+        if (own) one(tight, own, 101, '住所', { own });
         if (d.j.has(tight)) one(tight, d.j.get(tight), a.flags.banchi ? 94 : 100, '住所');
         const exact = d.c.has(rest) ? rest : d.c.has(tight) ? tight : null;
         if (exact) one(exact, d.c.get(exact), a.flags.go ? 90 : 98, '地番');
         const loose = exact ? [] : [...d.c].filter(([n]) => findTight(n) === tight); // 「111---1」など
-        if (loose.length === 1) one(loose[0][0], loose[0][1], 97, '地番'); else if (loose.length) many(loose, 97, '地番');
-        if (!tight.includes('-')) { const list = [...d.j].filter(([n]) => n.startsWith(`${tight}-`)); if (list.length) many(list, a.flags.banchi ? 82 : 88, '住所'); }
-        if (!a.flags.go || !tight.includes('-')) { const list = [...d.c].filter(([n]) => findTight(n).startsWith(`${tight}-`)); if (list.length) many(list, exact || loose.length ? 80 : 87, '地番'); }
+        if (loose.length === 1) one(loose[0][0], loose[0][1], 97, '地番'); else if (loose.length) many(rest, loose, 97, '地番');
+        if (!tight.includes('-')) block(tight, a.flags.banchi ? 82 : a.flags.ban ? 99 : 88); // 「〇番」と書いてあれば、地番より先
+        if (!a.flags.go || !tight.includes('-')) { const list = under(d.c, tight); if (list.length) many(rest, list, exact || loose.length ? 80 : 87, '地番'); }
+        if (!wide) for (const x of hits.slice(before)) x.own = t.city;
+        if (hits.length > before) continue;
+        // 番号が見つからないときは、後ろの番号を1つずつ外して、分かるところまで絞る（12-4 → 12番）
+        const narrow = (score) => {
+          const parts = tight.split('-');
+          for (let n = parts.length - 1; n > 0; n--) {
+            const no = parts.slice(0, n).join('-');
+            const more = (what) => ({ note: `「${rest}」は見つからなかったため、${t.name}${no}${what}を表示しています。` });
+            const byHouse = () => { if (d.j.has(no)) { one(no, d.j.get(no), score, '住所', more('')); return true; } return n === 1 && block(no, score, more('番のあたり')); };
+            const byLot = () => {
+              if (d.c.has(no)) { one(no, d.c.get(no), score, '地番', more('')); return true; }
+              const list = under(d.c, no);
+              if (list.length) many(no, list, score, '地番', more('で始まる土地'));
+              return list.length > 0;
+            };
+            if (a.flags.banchi ? byLot() || byHouse() : byHouse() || byLot()) return true;
+          }
+          return false;
+        };
+        if (kin) later.push(() => narrow(42)); // 名前の近い町は、ほかに何も見つからないときだけ
+        else if (!wide && !narrow(t.chome || !chomes.some((x) => String(x.chome) === nums[0]) ? 78 : 60)) hits.push({ score: 30, make: () => findTownArea(towns, base, `「${rest}」は見つからなかったため、${base}の全体を表示しています。`) });
       }
-      if (!wide) hits.push({ score: 30, make: () => findTownArea(towns, base, `「${rest}」は見つからなかったため、${base}の全体を表示しています。`) });
     }
     if (!group.kin && !hits.length && a.rest) hits.push({ score: 25, make: () => findTownArea(group, group[0].base, `「${a.rest}」は見つからなかったため、${group[0].base}の全体を表示しています。`) });
     if (!group.kin && a.chome && !chomes.some((t) => t.chome === a.chome)) hits.push({ score: 20, make: () => findTownArea(group, group[0].base, `${a.chome}丁目は見つからなかったため、${group[0].base}の全体を表示しています。`) });
+  }
+  if (!hits.some((x) => x.score >= 30)) later.forEach((run) => run());
+  // 書いたとおりの町にあるときは、名前の近い町（木戸 → 木戸西町）を後ろにする。別の市の町は、どちらのことか分からないので並べる
+  const best = hits.filter((x) => x.own).sort((x, y) => y.score - x.score)[0];
+  if (best) {
+    for (const x of hits) if (x.kin && (a.chome || x.kin === best.own)) x.score = Math.min(x.score, best.score - 5);
+    best.score = Math.max(best.score, ...hits.filter((x) => x.kin).map((x) => x.score));
   }
   hits.sort((x, y) => y.score - x.score);
   if (!hits.length) return null;
@@ -403,6 +457,7 @@ async function findAddress(text) {
 // 住所の場所にある施設（原町一丁目1-1 なら、河内長野市役所）。建物の中か、すぐそばの、おもな施設
 const FIND_OWNER_NEAR = 45; // 建物の形がない施設は、この距離まで（m）
 function findOwner(r) {
+  if (r.own) return r.own; // 住所の分かっている施設（tsuika.json）
   if (!r.y) return null;
   const size = (it) => { const v = findRings(it).flat(); const [ys, xs] = [v.filter((_, i) => !(i % 2)), v.filter((_, i) => i % 2)]; return Math.max(Math.max(...ys) - Math.min(...ys), Math.max(...xs) - Math.min(...xs)); };
   const near = finder.items.filter((it) => findMeters(it, r) < 400);
@@ -452,7 +507,7 @@ async function findAll(text, center) {
     const areas = address.list.filter((x) => x.score >= address.list[0].score - 10);
     return { list: [...areas, ...exact.slice(0, 3)], others: [...address.list.filter((x) => !areas.includes(x)), ...others].filter((x) => !exact.slice(0, 3).some((y) => y.title === x.title)), note: '' };
   }
-  if (address && best < 84) return { list: address.list, others: all.slice(0, 10).map((x) => findResult(x.it)), note: '' };
+  if (address && best < 84) return { list: address.list, others: all.slice(0, 10).map((x) => findResult(x.it)), note: address.list[0].note || '' };
   if (best >= 55) {
     const line = best >= 98 ? 98 : best - 8;
     const hit = all.filter((x) => x.score >= line);
