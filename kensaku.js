@@ -1,7 +1,7 @@
 'use strict';
 // 場所の検索。施設の名前、住所（〇丁目〇番〇号）、地番から探し、地図をそこへ動かす。
 // データは kensaku/ の5つで、.claude/tools/kensaku/ で作る。検索のボタンを押したときに読む。
-//   shisetsu.json＝施設　machi.json＝町の目次　banchi.bin＝番地の位置（探す町の分だけ読む）　yomi.json＝漢字の読み
+//   shisetsu.json＝施設（jusho＝住所の番号、daitai＝おおよその位置のもの）　machi.json＝町の目次　banchi.bin＝番地の位置（探す町の分だけ読む）　yomi.json＝漢字の読み
 //   ban.json＝番地の一覧に抜けている「番」の位置と、住所の分かっている施設
 // 探す言葉は、このサイトの中で調べる。見つからないときだけ、国土地理院の住所検索に送る。
 
@@ -70,10 +70,13 @@ async function loadFinder() {
     const [shop, machi, yomi, ban, ...area] = await Promise.all([findJson(`${FIND_DIR}shisetsu.json`), findJson(`${FIND_DIR}machi.json`), findJson(`${FIND_DIR}yomi.json`), findJson(`${FIND_DIR}ban.json`),
       ...['27216', '27219'].map((c) => findJson(`kyokai/${c}.json`))]);
     finder.kinds = shop.kinds.map(([label, words, weight]) => ({ label, weight, words: words.split(' ').filter(Boolean).map(findFold) }));
-    finder.items = shop.items.map(([name, y, k, p, lat, lng, alias, ...rings]) => {
+    const about = new Set(shop.daitai); // おおよその位置しか分からない施設
+    finder.items = shop.items.map(([name, y, k, p, lat, lng, alias, ...rings], i) => {
       const place = shop.places[p];
       const inCity = FIND_CITY[place[0]];
       const item = findItem(name, y, finder.kinds[k], { city: inCity || '', text: inCity ? place.slice(1) : place }, lat, lng, alias, rings);
+      item.jusho = shop.jusho?.[i] || ''; // 「1-1 〇〇ビル2階」のような、町名のあとの住所
+      item.about = about.has(i);
       return item;
     });
     finder.ban = ban.ban;
@@ -194,6 +197,7 @@ function findFacilities(text, extra) {
   const schoolReader = schoolKey && findReader(schoolKey[0]); // 「牧尾中」→「まきお」の中学校
   const group = FIND_GROUPS[q];
   const category = Boolean(group) || finder.kinds.some((k) => k.words.includes(q));
+  const short = /^[a-z]{2,3}$/.test(q) ? new RegExp(`(^|[^a-z])${q}($|[^a-z])`) : null; // 「JA」「au」など。別の単語の一部（MUJA の ja）には当てない
   const score = (it) => {
     let best = 0;
     if (group ? it.keys.some((k) => group.some((g) => k.startsWith(g))) : category && it.kind.words.includes(q)) best = 98;
@@ -202,6 +206,7 @@ function findFacilities(text, extra) {
       if (k === q || k === raw) return 100;
       if (isStation && (k === `${q}駅` || (station && k.replace(/町?駅$/, '') === station))) return 98; // 「和泉中央」「三日市駅」
       if (it.chain === q) best = Math.max(best, 99);
+      if (short && !short.test(k)) { if (k.startsWith(q)) best = Math.max(best, 70); continue; }
       if (k.startsWith(q)) best = Math.max(best, /^(駅|駅前|店|本館|前)$/.test(k.slice(q.length)) ? 90 : 84);
       else if (q.length > 1 && k.includes(q)) best = Math.max(best, k.endsWith(q) ? (it.kind.weight === 2 ? 86 : 80) : 76);
       if (schoolKey && k.includes(schoolKey[1])) {
@@ -219,7 +224,7 @@ function findFacilities(text, extra) {
       if (tokens.every((t) => it.keys.some((k) => k.includes(t)) || others.some((k) => k.includes(t)))) best = Math.max(best, 78 + hit);
     }
     if (best < 74 && q.length >= 4) { const n = findCover(q, [...it.keys, ...it.kind.words], others); if (n) best = Math.max(best, 77 - n); }
-    if (best < 70 && q.length > 1) for (const k of it.keys) { const g = findSub(q, k); if (g >= 0) best = Math.max(best, 72 - Math.min(g * 2, 30) - (k.endsWith(q.at(-1)) ? 0 : 3)); }
+    if (best < 70 && q.length > 1 && !short) for (const k of it.keys) { const g = findSub(q, k); if (g >= 0) best = Math.max(best, 72 - Math.min(g * 2, 30) - (k.endsWith(q.at(-1)) ? 0 : 3)); }
     // 読みが同じ（漢字の書き間違い、ひらがなで入れたとき）
     if (schoolReader && it.stem && it.keys.some((k) => k.includes(schoolKey[1])) && schoolReader(it.stem, 0).includes(it.stem.length)) best = Math.max(best, 96);
     for (const s of it.sounds) {
@@ -250,6 +255,7 @@ function findFacilities(text, extra) {
       if (d > 1500) return false;
       const [k, l] = [a.it.keys, b.it.keys];
       if (k.some((x) => l.includes(x))) return d < 250 || (d < 450 && a.it.kind.label === b.it.kind.label) || findInside(a.it.y, a.it.x, findRings(b.it)) || findInside(b.it.y, b.it.x, findRings(a.it));
+      if (a.it.jusho && b.it.jusho) return false; // 住所の分かっている施設どうしは、名前が似ていても別のもの（〇〇病院と〇〇病院訪問看護など）
       return d < 130 && k.some((x) => l.some((y) => x.length > 1 && y.length > 1 && (x.includes(y) || y.includes(x) || ([a, b].some((v) => v.it.kind.label === '目印') && (findSub(x, y) >= 0 || findSub(y, x) >= 0)))));
     });
     if (!same) { kept.push(a); continue; }
@@ -466,6 +472,14 @@ function findOwner(r) {
   return inside || near.filter((it) => /役所|警察|消防|病院|郵便局|図書館|ホール/.test(it.kind.label) && findMeters(it, r) <= FIND_OWNER_NEAR).sort((a, b) => findMeters(a, r) - findMeters(b, r))[0] || null;
 }
 
+// 住所の番号が同じ施設（同じ建物に入っている店など）。住居表示と地番の番号の取り違えを防ぐため、近くにあるものだけ
+const FIND_SAME_ADDRESS = 150; // m
+function findTenants(r) {
+  if (r.y == null) return [];
+  const flat = (t) => t.replaceAll('ヶ', 'ケ');
+  return finder.items.filter((it) => it.jusho && r.sub.startsWith(it.place.city) && flat(it.place.text + it.jusho.split(' ')[0]) === flat(r.title) && findMeters(it, r) <= FIND_SAME_ADDRESS);
+}
+
 // ---------- 全体の検索 ----------
 const FIND_BOX = [34.1, 135.2, 34.65, 135.8]; // 国土地理院の検索結果のうち、使う範囲（南、西、北、東）
 const FIND_MAX = 50; // 候補が多いときは、いま見ている所に近い順に、ここまで
@@ -482,7 +496,7 @@ async function findGsi(text) {
     .filter((x) => x.lat > FIND_BOX[0] && x.lat < FIND_BOX[2] && x.lng > FIND_BOX[1] && x.lng < FIND_BOX[3]);
   return list.filter((x, i) => list.findIndex((y) => y.title === x.title) === i).slice(0, 20).map((x) => ({ ...x, sub: '国土地理院の住所検索', y: (x.lat - 34) * 1e5, x: (x.lng - 135) * 1e5 }));
 }
-const findResult = (it) => ({ title: it.name, sub: [it.place.city + it.place.text, it.kind.label].filter(Boolean).join('・'), lat: it.lat, lng: it.lng, y: it.y, x: it.x, rings: it.rings.length ? findRings(it) : null });
+const findResult = (it) => ({ title: it.name, sub: [it.place.city + it.place.text + (it.jusho || ''), it.kind.label, it.about ? 'おおよその位置' : ''].filter(Boolean).join('・'), lat: it.lat, lng: it.lng, y: it.y, x: it.x, rings: it.rings.length ? findRings(it) : null });
 
 // center：いま見ている所（近い順に並べるため）。返すもの：{ list: 候補, others: ほかの候補, note: 知らせ }
 async function findAll(text, center) {
@@ -495,8 +509,15 @@ async function findAll(text, center) {
   if (address?.hasNumber && !address.sound || address?.hasNumber && address.list[0].score > 90) {
     const [top, ...rest] = address.list;
     const same = rest.filter((x) => x.score === top.score || ((x.kin || top.kin) && x.score >= top.score - 2)); // 同じ書き方の住所が、2つ以上ある
-    const list = [top, ...same].map((x) => { const own = findOwner(x); return own ? { ...x, title: own.name, sub: x.title, rings: findRings(own) } : x; });
-    return { list, others: rest.filter((x) => !same.includes(x)), note: top.note || '' };
+    const inside = []; // この住所にある施設
+    const list = [top, ...same].map((x) => {
+      const tenants = findTenants(x);
+      const own = findOwner(x) || (tenants.length === 1 ? tenants[0] : tenants.find((it) => it.kind.label === 'ショッピングセンター')); // 店がたくさんあるときは、建物の全体
+      inside.push(...tenants.filter((it) => it !== own));
+      return own ? { ...x, title: own.name, sub: x.title, rings: findRings(own) } : x;
+    });
+    const note = inside.length ? `この住所の施設が、${list[0].title === top.title ? '' : 'ほかに'}${inside.length}件あります。「ほかの候補を見る」で${inside.length > FIND_MAX ? `${FIND_MAX}件まで` : ''}選べます。` : '';
+    return { list, others: [...inside.slice(0, FIND_MAX).map(findResult), ...rest.filter((x) => !same.includes(x))], note: top.note || (list.length === 1 ? note : '') };
   }
   const near = (x) => (center ? findMeters(x.it, center) : 0);
   const all = findFacilities(text, await findNews());
