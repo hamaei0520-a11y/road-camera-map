@@ -31,21 +31,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding-top: env(safe-area-inset-top); pointer-events: none;
 }
 #top > * { pointer-events: auto; }
+/* 下のボタンを動かさないため、高さを決めておく（収まらない文は、app.js が long を付けるか字を小さくする） */
 #warn {
-  display: block; padding: 7px 14px; background: var(--navy); color: #fff;
-  font-size: 13px; text-decoration: none; text-align: center;
+  display: flex; align-items: center; justify-content: center; height: 34px; padding: 0 8px;
+  background: var(--navy); color: #fff; font-size: 13px; line-height: 1.1; text-decoration: none; text-align: center;
 }
+#warn.long { height: 40px; margin-bottom: -6px; } /* ボタンの上の余白まで広げる。ボタンの位置は変わらない */
 #warn.lv2 { background: #ffe066; color: #3b2f00; }
 #warn.lv3 { background: #c92a2a; color: #fff; }
 #warn.lv4 { background: #862e9c; color: #fff; }
 #warn.lv5 { background: #111; color: #fff; }
-/* 数秒たったら警報の欄を上へ隠し、下のボタンも一緒に上げる（高さ --warn-h は app.js が入れる） */
-#top, #side { transition: transform .8s ease-in-out; }
-#warn { transition: opacity .8s ease-in-out, visibility .8s; }
-.warn-off #top { transform: translateY(calc(-1 * var(--warn-h, 0px))); }
-.warn-off #side { transform: translateY(-34px); }
-.warn-off #warn { opacity: 0; visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { #top, #side, #warn { transition: none; } }
+/* 数秒たったら警報の欄だけを上へ隠す。押し間違いを防ぐため、下のボタンは動かさない */
+#warn { transition: transform .8s ease-in-out, opacity .8s ease-in-out, visibility .8s; }
+.warn-off #warn { transform: translateY(-100%); opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { #warn { transition: none; } }
 
 #filters { display: flex; gap: 6px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; }
 #filters::-webkit-scrollbar, #modes::-webkit-scrollbar { display: none; }

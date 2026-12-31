@@ -917,12 +917,22 @@ const WARN = {
 };
 const CITIES = [['2721600', '河内長野市'], ['2721900', '和泉市']];
 
-// 警報の欄は、内容を出してから数秒たつと上へ隠し、地図を広く見せる。
+// 警報の欄は、内容を出してから数秒たつと上へ隠し、地図を広く見せる（ほかのボタンは動かさない）。
 // 下の「道路」「雨雲」「積雪」を押したとき、しばらくぶりに画面へ戻ったとき、内容が変わったとき（新しい警報など）は、もう一度出す
 const WARN_SHOW_MS = 4000;
 let warnText = '';
 let warnTimer;
-new ResizeObserver(() => document.body.style.setProperty('--warn-h', `${$('warn').offsetHeight}px`)).observe($('warn'));
+// 長い文でも下のボタンを押し下げないように、欄をボタンの手前まで広げ、それでも入らなければ字を小さくする
+function fitWarnings() {
+  const el = $('warn');
+  const fits = () => el.scrollHeight <= el.clientHeight;
+  el.classList.remove('long');
+  el.style.fontSize = '';
+  if (fits()) return;
+  el.classList.add('long');
+  for (let size = 13; size >= 9 && !fits(); size -= 1) el.style.fontSize = `${size}px`;
+}
+window.addEventListener('resize', fitWarnings);
 function peekWarnings() {
   if (!warnText) return; // まだ確認中のときは、出したままにする
   document.body.classList.remove('warn-off');
@@ -934,6 +944,7 @@ function showWarnings(text, level) {
   warnText = text;
   $('warn').className = level ? `lv${level}` : '';
   $('warn').textContent = text;
+  fitWarnings();
   peekWarnings();
 }
 
