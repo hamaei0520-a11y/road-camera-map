@@ -293,12 +293,8 @@ label.btn:focus-within { outline: 3px solid #ffa94d; outline-offset: 2px; }
 .memo label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; font-weight: 600; }
 .memo [type=checkbox] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--navy); }
 #memoText { display: block; width: 100%; padding: 8px 10px; border: 1px solid #7fa8b8; border-radius: 10px; background: #e3fbfb; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.5; resize: none; } /* 16px未満にすると、iPhoneで画面が勝手に拡大する */
-#memoCount { margin: 3px 2px 0; }
-.made ~ .btns .btn { transition: opacity .2s .5s; } /* 1字ごとの作り直しで、ボタンがちらつかないようにする */
-.made ~ .btns .btn:not(:disabled):where(button, [href]) { transition: none; }
-/* コメントの入力中（キーボードが出ている間）は、画像と入力欄だけにする */
-#sheet.typing #sheetTitle > *, #sheet.typing .btns, #sheet.typing .alert { display: none; }
-#sheet.typing #sheetHead { padding: 0 8px; }
+.memo .end { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+#memoCount { margin: 0 2px; }
 
 @media (min-width: 700px) {
   #bottom { left: 50%; right: auto; bottom: 14px; transform: translateX(-50%); width: 560px; border-radius: 12px; overflow: hidden; }

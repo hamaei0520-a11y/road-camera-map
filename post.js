@@ -162,7 +162,6 @@ function endPost(closed) {
   if (closed && post.view) map.setView(post.view.center, post.view.zoom); // 閉じたら、元の見え方に戻す
   post.view = null;
   if (closed) { tileCache.clear(); post.memo = null; }
-  fitKeyboard();
 }
 
 function setPlace(latlng) {
@@ -642,8 +641,8 @@ function showResult(shot, made, place, at, view) {
     <div class="memo">
       <div><label><input type="checkbox" id="memoDate" ${memo.date ? 'checked' : ''}>撮影日時を表示（印字）する</label></div>
       <div><label><input type="checkbox" id="memoOn" ${memo.on ? 'checked' : ''}>コメントを挿入する</label></div>
-      <div id="memoBox" ${memo.on ? '' : 'hidden'}><textarea id="memoText" rows="5" maxlength="${MEMO_MAX}" aria-label="コメント" placeholder="ここに入力すると、上の画像に入ります">${esc(memo.text)}</textarea>
-        <p class="note" id="memoCount"></p></div>
+      <div id="memoBox" ${memo.on ? '' : 'hidden'}><textarea id="memoText" rows="5" maxlength="${MEMO_MAX}" aria-label="コメント" placeholder="入力を確定すると、上の画像に入ります">${esc(memo.text)}</textarea>
+        <div class="end"><p class="note" id="memoCount"></p><button class="btn" type="button" id="memoDone">入力を確定</button></div></div>
     </div>
     <p class="note send" id="postNote">${canShare ? SHARE_NOTE : ''}</p>`);
   $('sheetTitle').innerHTML = '<span class="ask">場所がずれているときは地図の部分をタップしてください。</span><button class="link" type="button" id="madeHere">現在地に移動</button>';
@@ -659,7 +658,7 @@ function showResult(shot, made, place, at, view) {
     img.onload = () => {
       tap.hidden = true;
       if (old) URL.revokeObjectURL(old);
-      if (document.activeElement === memoText) showMemoBox();
+      if (document.activeElement === memoText) memoBox.scrollIntoView({ block: 'nearest' }); // 画像が伸びて、入力欄が下に隠れたとき
     };
     img.src = save.href = post.url;
     img.alt = `${place.title}の写真。${memo.date ? '場所と日時' : '場所'}、地図2枚${memo.on && memo.text.trim() ? '、コメント' : ''}入り`;
@@ -670,8 +669,10 @@ function showResult(shot, made, place, at, view) {
 
   // 場所（post.at）、撮影日時、コメントの変更に合わせて、画像を作り直す。終わるまでは前の画像を送れないようにする
   let job = 0;
+  let unsaved = false; // まだ画像に入れていないコメントがあるか
   const remake = async () => {
     const mine = ++job;
+    unsaved = false;
     const { token, at: next } = post;
     const late = () => mine !== job || token !== post.token; // 待つ間に、閉じた・もう一度直した
     if (share) share.disabled = true;
@@ -712,21 +713,28 @@ function showResult(shot, made, place, at, view) {
   memoOn.addEventListener('change', () => {
     memo.on = memoOn.checked;
     memoBox.hidden = !memo.on;
-    if (memo.on) { memoText.focus(); showMemoBox(); }
-    if (memo.text.trim()) remake();
+    if (memo.on) { memoText.focus(); memoBox.scrollIntoView({ block: 'nearest' }); }
+    if (unsaved || memo.text.trim()) remake();
   });
-  // 入力の途中（変換の前）の文字も、画像に入れる。続けて打っている間は、作り直しを少し待つ
-  let typing;
+  // 1字ごとに画像を作り直すと、スマホで画面がちらつくので、入力を終えたとき（欄から離れたとき）にまとめて入れる
+  const enter = () => { if (unsaved) remake(); };
   memoText.addEventListener('input', () => {
     memo.text = memoText.value;
     count();
-    job++; // 作りかけの画像は使わない
-    if (share) share.disabled = true;
-    save.removeAttribute('href');
-    clearTimeout(typing);
-    typing = setTimeout(() => { if (memoText.isConnected) remake(); }, 150);
+    if (!unsaved) { // 画像に入れるまでは、コメントが古いままの画像を送れないようにする
+      unsaved = true;
+      job++;
+      if (share) share.disabled = true;
+      save.removeAttribute('href');
+    }
+    if (document.activeElement !== memoText) enter(); // 欄から離れた後に、変換が決まったとき
   });
-  memoText.addEventListener('focus', fitKeyboard);
+  memoText.addEventListener('blur', enter);
+  $('memoDone').addEventListener('click', () => {
+    memoText.blur();
+    enter();
+    $('sheetBody').scrollTop = 0; // できた画像を見せる
+  });
   // 変換を取り消す Esc で、画面が閉じないようにする
   memoText.addEventListener('keydown', (e) => { if (e.isComposing || e.keyCode === 229) e.stopPropagation(); });
 
@@ -755,29 +763,14 @@ function showResult(shot, made, place, at, view) {
   });
 }
 
-// コメントの入力欄が隠れているときは、見える所まで動かす。exact のときは、欄のすぐ上に画像が見えるように、いちばん下にそろえる
-function showMemoBox(exact) {
-  const body = $('sheetBody');
-  const gap = $('memoBox').getBoundingClientRect().bottom + 8 - body.getBoundingClientRect().bottom;
-  if (exact || gap > 0) body.scrollTop += gap;
-}
-// コメントの入力中は、詳細画面をキーボードの上に出し、画像の下のほう（コメントの欄）と入力欄が一緒に見えるようにする
-function fitKeyboard() {
-  const sheet = $('sheet');
-  const view = window.visualViewport;
+// Androidでは、キーボードをしまっても入力欄から離れたことにならないので、画面の高さが戻ったら離れたことにする
+let lowest = Infinity; // 入力中の、いちばん低い画面の高さ
+window.visualViewport?.addEventListener('resize', () => {
   const box = $('memoText');
-  let up = 0; // キーボードの高さ
-  if (view && view.scale < 1.05 && box && document.activeElement === box) {
-    const bottom = sheet.getBoundingClientRect().bottom + (parseFloat(sheet.style.bottom) || 0);
-    up = Math.round(bottom - view.offsetTop - view.height);
-  }
-  const open = up > 100;
-  sheet.classList.toggle('typing', open);
-  sheet.style.bottom = open ? `${up}px` : '';
-  sheet.style.maxHeight = open ? `${Math.round(view.height) - 6}px` : '';
-  if (open) showMemoBox(true);
-}
-for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitKeyboard);
+  if (!box || document.activeElement !== box) { lowest = Infinity; return; }
+  lowest = Math.min(lowest, visualViewport.height * visualViewport.scale);
+  if (visualViewport.height * visualViewport.scale > lowest + 150) box.blur();
+});
 
 $('sheetBody').addEventListener('change', (e) => {
   const file = e.target.type === 'file' && e.target.files[0];
