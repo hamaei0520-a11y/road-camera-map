@@ -1,0 +1,42 @@
+# 地域ニュースの一覧（news.json）を、毎日1回集め直して公開する
+name: 地域ニュースを集める
+
+on:
+  schedule:
+    - cron: '23 20 * * *' # 日本時間の午前5時23分ごろ（混み具合で遅れることがある）
+  workflow_dispatch: # 「Run workflow」を押して、手で動かすこともできる
+
+permissions:
+  contents: write # news.json の登録
+  pages: write # サイトの作り直しの依頼
+
+concurrency:
+  group: news
+
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: 読んだ記事の控えを戻す（同じ記事を何度も読みに行かないため）
+        uses: actions/cache@v6
+        with:
+          path: news/cache.json
+          key: news-${{ github.run_id }}
+          restore-keys: news-
+      - name: 集める
+        run: python3 -I news/atsumeru.py
+      - name: 登録する
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add news.json
+          if git diff --cached --quiet; then exit 0; fi # 前回とまったく同じなら、登録しない
+          git commit -m '地域ニュースの一覧を更新（自動）'
+          git pull --rebase
+          git push
+      - name: サイトの作り直しを頼む（自動の登録だけでは、公開サイトに反映されないため）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
