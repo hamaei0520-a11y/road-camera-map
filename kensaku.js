@@ -539,6 +539,8 @@ find.box.innerHTML = `<div class="bar"><input id="findText" type="search" placeh
 document.body.append(find.box);
 $('btnFind').hidden = false;
 
+// 検索の欄を開いたときの説明。検索すると、結果や候補に置き換わる
+const FIND_HELP = '<small>施設の名称、住所、地番にて検索してください。<br>例：「千代中」「原町1-1-1」等（ただし地番は河内長野市、和泉市のみ検索可。）</small>';
 function clearFind() { // 地図に出したものを消す
   clearTimeout(find.timer);
   for (const k of ['layer', 'pins']) { if (find[k]) map.removeLayer(find[k]); find[k] = null; }
@@ -556,6 +558,7 @@ $('btnFind').addEventListener('click', () => {
   if (!$('sheet').hidden) closeSheet();
   showHazardMenu(false);
   find.box.hidden = false;
+  if (!$('findNote').textContent && !$('findList').childElementCount) $('findNote').innerHTML = FIND_HELP;
   $('findText').focus();
   $('findText').select();
   loadFinder().catch(() => {}); // 言葉を入れている間に読んでおく
