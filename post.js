@@ -224,6 +224,7 @@ function openPost(latlng) {
 
 // シートに隠れない位置に、選んだ場所を出す
 function showAboveSheet(latlng, least = POST_ZOOM) {
+  if (map.showAbove) { map.showAbove(latlng, least); return; } // 3D表示のとき
   const zoom = Math.max(map.getZoom(), least);
   const size = map.getSize();
   const middle = ($('filters').getBoundingClientRect().bottom + $('sheet').getBoundingClientRect().top) / 2;
