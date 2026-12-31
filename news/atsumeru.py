@@ -71,6 +71,7 @@ PLACES = {**LANDMARKS, **{a: LANDMARKS[b] for a, b in ALIAS.items() if b in LAND
 
 BANCHI = {c: json.loads((ROOT / f'banchi/{c}.json').read_text('utf-8')) for c in ('27216', '27219')}
 JUSHO = json.loads(gzip.decompress((HERE / 'jusho.json.gz').read_bytes())) # 住居表示の「○番○号」の位置（.claude/tools/jusho_build.py で作る）
+IZUMI = json.loads(gzip.decompress((HERE / 'chiban_izumi.json.gz').read_bytes())) # 和泉市の番地の位置（.claude/tools/izumi_chiban/ で作る。町の名前の「ケ」はそろえてある）
 TOWNS = {c: json.loads((ROOT / f'kyokai/{c}.json').read_text('utf-8')) for c in ('27216', '27219')}
 
 def load_lots():
@@ -164,6 +165,12 @@ def by_address(address):
                 if n > 1: # 分筆された土地：同じ親番の土地が近くにまとまっていれば、そのひとつ
                     near = [s for (key, no), s in LOTS.items() if same(key) == same(t) and no.split('-')[0] == str(rest[0])]
                     if near and max(metres(near[0], s) for s in near) < 120: return (*near[0], '地番（親番）')
+    if code == '27219':
+        for t, rest in names:
+            spots = IZUMI.get(same(t).replace('槙', '槇'), {})
+            for n in range(len(rest), 0, -1): # 枝番までで見つからなければ、親番の位置を使う
+                p = spots.get('-'.join(map(str, rest[:n])))
+                if p: return (34 + p[0] / 1e5, 135 + p[1] / 1e5, '和泉市の番地')
     for t, rest in names:
         for title, lat, lng in gsi(f'大阪府{city}{t}{"-".join(map(str, rest))}'):
             tail = same(title).replace('大阪府' + city + same(t), '')
