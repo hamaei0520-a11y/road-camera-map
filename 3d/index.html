@@ -7,12 +7,13 @@
 <title>3D地図（試験版）</title>
 <base href="../">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" integrity="sha256-+T/hjl2XrgJTzSRmeB5fsPRFBPiVBrjXputZE8EKXwg=" crossorigin>
+<link rel="stylesheet" href="style.css">
 <style>
   :root { --navy: #17324d; --line: #d5dce3; --green: #00662b; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body { display: flex; flex-direction: column; font: 14px/1.5 "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; color: #1d2733; }
-  #map { flex: 1; min-height: 0; }
+  #map { position: relative; inset: auto; flex: 1; min-height: 0; } /* style.css は写真の画面のために読む。地図の置き方はここで決め直す */
   #items { position: absolute; z-index: 2; top: 10px; left: 10px; right: 58px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
   #items > * { pointer-events: auto; } /* ボタンのすき間でも、地図を動かせるようにする */
   button { font: inherit; }
@@ -42,9 +43,17 @@
 <div id="items"><a id="back" href="./">2D表示に戻る</a></div>
 <div id="bar">
   <p id="note">読み込んでいます…</p>
-  <p id="warn" class="ng" role="status" hidden></p>
+  <p id="trouble" class="ng" role="status" hidden></p>
   <div class="row"><span>山の高さ</span><button type="button" data-high="1" aria-pressed="true">実際</button><button type="button" data-high="1.5" aria-pressed="false">1.5倍</button><button type="button" data-high="2" aria-pressed="false">2倍</button></div>
 </div>
+<div id="shade" hidden></div>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div id="sheetHead">
+    <h2 id="sheetTitle"></h2>
+    <button id="sheetClose" type="button" aria-label="閉じる">×</button>
+  </div>
+  <div id="sheetBody"></div>
+</section>
 <!-- hazard.js と chiban.js のデータの部分だけを使う。平面の地図の部品（Leaflet）は使わないので、形だけ用意する -->
 <script>var L = { GridLayer: { extend: () => class {} }, Layer: { extend: () => class {} } };</script>
 <script>
@@ -56,6 +65,11 @@
 <script src="douro.js"></script>
 <script src="hazard.js"></script>
 <script src="chiban.js"></script>
-<script type="module" src="3d/3d.js?6"></script>
+<script type="module" src="3d/3d.js?7"></script>
+<!-- 地図をタップしたときの、写真を送る画面。地図より後に読む -->
+<script defer fetchpriority="low" src="data.js"></script>
+<script defer fetchpriority="low" src="meyasu.js"></script>
+<script defer fetchpriority="low" src="3d/shashin.js?1"></script>
+<script defer fetchpriority="low" src="post.js?1"></script>
 </body>
 </html>

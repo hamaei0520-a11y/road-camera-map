@@ -1,6 +1,6 @@
 // 「ハザードマップ等」を3Dで見る試験版。起伏は国土地理院の標高タイル（10m間隔）。本体の「3D表示へ」から開く。
 const LIB = 'https://unpkg.com/maplibre-gl@6.23.1/dist';
-const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, AttributionControl, Popup, addProtocol, setWorkerUrl } = await import(`${LIB}/maplibre-gl.mjs`);
+const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, AttributionControl, Popup, Marker, addProtocol, setWorkerUrl } = await import(`${LIB}/maplibre-gl.mjs`);
 // 別のサイトにある部品は、そのままでは裏で動かせないので、読み込むだけの小さなファイルを挟む
 setWorkerUrl(URL.createObjectURL(new Blob([`import '${LIB}/maplibre-gl-worker.mjs';`], { type: 'text/javascript' })));
 
@@ -33,8 +33,8 @@ const pngOf = (c) => new Promise((ok) => { c.toBlob((b) => ok(b.arrayBuffer()), 
 const clearTile = await pngOf(canvasOf(1));
 const trouble = (kind, bad) => {
   bad ? count.failed.add(kind) : count.failed.delete(kind);
-  $('warn').hidden = !count.failed.size;
-  $('warn').textContent = `${[...count.failed].join('、')}の一部を取得できませんでした。${count.failed.has('ハザード情報') ? '色がなくても安全とは限りません。' : ''}`;
+  $('trouble').hidden = !count.failed.size;
+  $('trouble').textContent = `${[...count.failed].join('、')}の一部を取得できませんでした。${count.failed.has('ハザード情報') ? '色がなくても安全とは限りません。' : ''}`;
 };
 const watch = (kind, work) => async ({ url }, stop) => {
   try { return { data: await work(url.replace(/^\w+:\/\//, 'https://'), stop.signal) }; } catch (e) {
@@ -242,12 +242,78 @@ $('bar').onclick = ({ target: t }) => {
     for (const b of $('bar').querySelectorAll('[data-high]')) b.setAttribute('aria-pressed', b === t);
   }
 };
+// ---------- 地図のタップ ----------
+const METER = 1 / 111000; // 緯度の1mぶん
+const COS = Math.cos(34.45 * Math.PI / 180);
+const insideOf = ({ geometry: g }, x, y) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).flat().reduce((yes, r) => r.reduce((now, [ax, ay], i) => {
+  const [bx, by] = r[(i || r.length) - 1];
+  return (ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax ? !now : now;
+}, yes), false);
+// いま見ている目の位置と向き。focus は、目から画面までの距離（px）
+function eyeNow() {
+  const { lat, lng } = map.getCenter();
+  const focus = map.getContainer().clientHeight / 2 / Math.tan(map.getVerticalFieldOfView() * Math.PI / 360);
+  const far = focus * 40075017 * Math.cos(lat * Math.PI / 180) / 512 / 2 ** map.getZoom();
+  const [tilt, turn] = [map.getPitch() * Math.PI / 180, map.getBearing() * Math.PI / 180];
+  return { focus, tilt, turn, lat: lat - far * Math.sin(tilt) * Math.cos(turn) * METER, lng: lng - far * Math.sin(tilt) * Math.sin(turn) * METER / COS, high: map.getCenterElevation() + far * Math.cos(tilt) };
+}
+// タップした場所。建物に当たったときは、その建物の中の場所にする（そのままでは、建物の後ろの地面になるため）。空なら null
+function tapped({ point, lngLat }) {
+  const back = map.project(lngLat);
+  if (Math.hypot(back.x - point.x, back.y - point.y) > 20) return null;
+  const { lat, lng } = lngLat;
+  const hit = on.tatemono && map.queryRenderedFeatures(point, { layers: ['yane', 'tatemono'] })[0];
+  if (!hit) return { lat, lng };
+  // 目の位置から地面へ向かう線の上を、屋根の高さから地面まで下り、最初に建物の中に入る所を探す
+  const eye = eyeNow();
+  const ring = hit.geometry.coordinates.flat(hit.geometry.type === 'Polygon' ? 0 : 1)[0];
+  const [mx, my] = ring.reduce(([x, y], p) => [x + p[0] / ring.length, y + p[1] / ring.length], [0, 0]);
+  const ground = map.queryTerrainElevation(lngLat) ?? 0;
+  const foot = map.queryTerrainElevation([mx, my]) ?? ground;
+  for (let h = hit.properties.h + 0.4; h > -3; h -= 0.4) {
+    const t = Math.max(0, (foot + h - ground) / (eye.high - ground));
+    const [x, y] = [lng + (eye.lng - lng) * t, lat + (eye.lat - lat) * t];
+    if (insideOf(hit, x, y)) return { lat: y, lng: x };
+  }
+  return { lat: my, lng: mx }; // 見つからなければ、建物の真ん中
+}
+// 選んだ場所の印。建物の中なら、手前の建物とまぎれないように、屋上に立てる
+window.pin3d = (element) => {
+  const pin = new Marker({ element, anchor: 'bottom', opacityWhenCovered: '1' });
+  let high = 0;
+  const lift = () => {
+    const { lat, lng } = pin.getLngLat();
+    const eye = eyeNow();
+    const ground = map.queryTerrainElevation([lng, lat]) ?? 0;
+    const flat = (Math.sin(eye.turn) * (lng - eye.lng) * COS + Math.cos(eye.turn) * (lat - eye.lat)) / METER; // 目から見た奥行き（m）
+    const yAt = (z) => -eye.focus * (flat * Math.cos(eye.tilt) + (z - eye.high) * Math.sin(eye.tilt)) / (flat * Math.sin(eye.tilt) - (z - eye.high) * Math.cos(eye.tilt));
+    pin.setOffset([0, high && on.tatemono ? yAt(ground + high) - yAt(ground) : 0]);
+  };
+  const look = () => {
+    const { lat, lng } = pin.getLngLat();
+    high = Math.max(0, ...map.querySourceFeatures('tatemono').filter((f) => insideOf(f, lng, lat)).map((f) => f.properties.h));
+    lift();
+  };
+  return {
+    set(at) { pin.setLngLat(at); look(); },
+    add() { pin.addTo(map); map.on('move', lift); map.on('idle', look); },
+    remove() { pin.remove(); map.off('move', lift); map.off('idle', look); },
+  };
+};
+for (const name of ['dblclick', 'zoomstart', 'movestart']) map.on(name, () => window.photoTap?.(null));
+let popup;
 map.on('click', (e) => {
+  const picking = !$('sheet').hidden; // 写真の場所を選んでいるときは、説明を出さずに場所を選び直す
   const box = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
   const hit = map.queryRenderedFeatures(box, { layers: ['kansui', 'kisei'] })[0];
-  if (!hit) return;
+  if (picking || !hit) {
+    if (popup?.isOpen()) return; // 説明を閉じるだけにする
+    const at = tapped(e);
+    if (at) window.photoTap?.(at);
+    return;
+  }
   const item = (hit.layer.id === 'kisei' ? KISEI : KANSUI)[hit.properties.i];
-  new Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setHTML(hit.layer.id === 'kisei'
+  popup = new Popup({ maxWidth: '260px' }).setLngLat(e.lngLat).setHTML(hit.layer.id === 'kisei'
     ? `<b>大雨で通行止めになる区間</b>${esc(item.road)}<br>${esc(item.from)}〜${esc(item.to)}<br>基準：${esc(item.rule)}<br>いま通行止めという意味ではありません。`
     : `<b>冠水想定箇所</b>${esc(item.name)}<br>${esc(item.road)}`).addTo(map);
 });
