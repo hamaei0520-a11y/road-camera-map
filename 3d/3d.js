@@ -4,7 +4,7 @@ const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, Attributi
 // 別のサイトにある部品は、そのままでは裏で動かせないので、読み込むだけの小さなファイルを挟む
 setWorkerUrl(URL.createObjectURL(new Blob([`import '${LIB}/maplibre-gl-worker.mjs';`], { type: 'text/javascript' })));
 
-const { buildingsNear } = await import('./tatemono.js?2');
+const { buildingsNear } = await import('./tatemono.js?3');
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -124,6 +124,12 @@ icon.onload = () => { if (!map.hasImage('kansui')) map.addImage('kansui', icon, 
 icon.src = `data:image/svg+xml,${encodeURIComponent(KANSUI_ICON.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" '))}`;
 
 // ---------- 地番図：画面の真ん中の近くだけを読む（斜めから見ると、遠くまで画面に入るため） ----------
+// 前に出した所からあまり動いていなければ、作り直さない（作り直しは重く、回転や傾きを変えただけでも画面が止まるため）
+const shown = {};
+const already = (kind, { lat, lng }, far) => {
+  const s = shown[kind];
+  return s && Math.hypot(lat - s.lat, (lng - s.lng) * CHIBAN_COS) < s.far * 0.25 && far < s.far * 1.2 && far > s.far * 0.6;
+};
 let lotToken = 0;
 async function updateLots() {
   const token = ++lotToken;
@@ -132,6 +138,7 @@ async function updateLots() {
   if (!on.chiban) return note('');
   const { lat, lng } = map.getCenter();
   const far = Math.min(1500, 700 * 2 ** (16 - zoom)) / 0.111;
+  if (already('lots', { lat, lng }, far / 1e6)) return note(shown.lots.text);
   const [y, x] = [(lat - 34) * 1e6, (lng - 135) * 1e6];
   try {
     const index = await loadChibanIndex();
@@ -149,7 +156,8 @@ async function updateLots() {
     const nos = near.filter((l) => l.no).map((l) => ({ type: 'Feature', properties: { no: l.no, order: -Math.max(l.top - l.bottom, l.east - l.west) }, geometry: { type: 'Point', coordinates: at(...(l.from || [l.y, l.x])) } }));
     map.getSource('lots').setData({ type: 'FeatureCollection', features: lines });
     map.getSource('lotNos').setData({ type: 'FeatureCollection', features: nos });
-    note(lots.length ? '' : '地番図があるのは河内長野市だけです。');
+    shown.lots = { lat, lng, far: far / 1e6, text: lots.length ? '' : '地番図があるのは河内長野市だけです。' };
+    note(shown.lots.text);
   } catch (e) {
     console.error(e);
     if (token === lotToken) note('地番図を取得できませんでした。通信状況を確認してください。');
@@ -160,14 +168,47 @@ let bldgToken = 0;
 async function updateBuildings() {
   const token = ++bldgToken;
   const zoom = map.getZoom();
-  if (!on.tatemono || zoom < 14.5) return;
   const { lng, lat } = map.getCenter();
+  const far = Math.min(1200, 700 * 2 ** (16 - zoom)) / 111000;
+  if (!on.tatemono || zoom < 14.5 || already('tatemono', { lat, lng }, far)) return busy(false);
+  busy(true);
   try {
-    await buildingsNear(lng, lat, Math.min(1200, 700 * 2 ** (16 - zoom)) / 111000, (features) => {
+    await buildingsNear(lng, lat, far, (features) => {
       if (token === bldgToken) map.getSource('tatemono').setData({ type: 'FeatureCollection', features });
     });
+    if (token === bldgToken) shown.tatemono = { lat, lng, far };
     trouble('建物', false);
   } catch (e) { console.error(e); trouble('建物', true); }
+  if (token === bldgToken) whenDrawn(() => { if (token === bldgToken) busy(false); });
+}
+// 読み込みに時間がかかるときだけ、地図の中ほどに知らせを出す
+const busyBox = Object.assign(document.createElement('div'), { id: 'busy', hidden: true, textContent: '建物を読み込んでいます…' });
+busyBox.setAttribute('role', 'status');
+map.getContainer().append(busyBox);
+let busyTimer;
+function busy(yes) {
+  clearTimeout(busyTimer);
+  if (yes) busyTimer = setTimeout(() => { busyBox.hidden = false; }, 400);
+  else busyBox.hidden = true;
+}
+function whenDrawn(done) { // 建物が地図に載るまで待つ
+  if (map.isSourceLoaded('tatemono')) { done(); return; }
+  const look = (e) => {
+    if (e.sourceId !== 'tatemono' || !map.isSourceLoaded('tatemono')) return;
+    map.off('sourcedata', look);
+    done();
+  };
+  map.on('sourcedata', look);
+}
+// 開いたときは、量の少ない建物を先に読み、その後で地番図を読む（待つのは長くても5秒）
+let first = true;
+async function update() {
+  const work = updateBuildings();
+  if (first) {
+    await Promise.race([work, new Promise((next) => { setTimeout(next, 5000); })]);
+    first = false;
+  }
+  updateLots();
 }
 
 const HOWTO = matchMedia('(pointer: coarse)').matches ? '1本指で移動、2本指で回転・拡大、2本指の上下で傾き。' : '左ドラッグで移動、右ドラッグで回転・傾き、ホイールで拡大。';
@@ -211,6 +252,8 @@ map.on('click', (e) => {
     : `<b>冠水想定箇所</b>${esc(item.name)}<br>${esc(item.road)}`).addTo(map);
 });
 map.once('load', () => { try { localStorage.setItem('seen3d', Date.now()); } catch { /* 残せなくても続ける */ } }); // 最近見た人には、本体で通信量の注意を出さない
-for (const when of ['moveend', 'load']) map.on(when, () => { updateLots(); updateBuildings(); });
+note('');
+map.once('style.load', update); // 航空写真などがそろうのを待たずに始める
+map.on('moveend', update);
 map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // 出典は「i」を押すと出る
 map.on('error', (e) => console.error('地図のエラー', e.error?.message || e));

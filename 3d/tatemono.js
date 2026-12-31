@@ -50,7 +50,7 @@ export async function buildingsNear(lng, lat, far, onPart) {
     return ids;
   }, []);
   const show = () => onPart(use.flatMap((i) => (Array.isArray(ready.get(i)) ? ready.get(i) : [])));
-  show(); // 読んである分を先に出す
+  if (use.some((i) => Array.isArray(ready.get(i)))) show(); // 読んである分を先に出す
   const waiting = use.some((i) => !Array.isArray(ready.get(i))); // 前の呼び出しが読んでいる途中のものも含む
   const need = use.filter((i) => !ready.has(i));
   for (let a = 0; a < need.length;) { // 隣り合う区切りは1回にまとめて読む
