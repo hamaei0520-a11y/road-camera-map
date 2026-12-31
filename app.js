@@ -652,7 +652,7 @@ function ask3d(go) {
   // URLは、押して開くと通信量がかかるので、リンクにせず文字だけにする
   box.innerHTML = `<p>3Dマップは、国土交通省「PLATEAU」の建物データについて可能な限り通信量が少なくなるよう、外形と高さだけを取り出したものに加工しています。</p>
     <p>それでも通常の2D表示よりも多くの通信量が生じますが、3D表示画面を開いてもよろしいでしょうか？</p>
-    <p class="ref">【参考】河内長野駅前の3D画面を、10分間動かしながら表示した場合の通信量の目安：<b>約0.04GB</b><br>不安な場合は、下記URLを自宅または職場のパソコンへメール等にて送付し、どういった画面が表示されるか試してください。<span class="url">https://hamaei0520-a11y.github.io/road-camera-map/3d/</span></p>
+    <p class="ref">【参考】河内長野駅前の3D画面を、10分間動かしながら表示した場合の通信量の目安：<b>約0.05GB</b><br>不安な場合は、自宅など通信制限のない場所で開いてください。<br>なお、下記URLをコピー（長押し）してメール等で送付することにより、パソコン等でも閲覧することが可能です。<span class="url">https://hamaei0520-a11y.github.io/road-camera-map/3d/</span></p>
     <div class="btns"><button type="button" class="btn main" value="ok">OK</button><button type="button" class="btn" value="">やめておく</button></div>`;
   box.addEventListener('click', ({ target }) => {
     if (target.tagName !== 'BUTTON') return;
