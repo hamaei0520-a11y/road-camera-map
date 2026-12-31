@@ -13,7 +13,7 @@ const POST_ZOOM = 15; // 場所を選ぶときの、画面の地図の拡大率
 const LOCATE_ZOOM = 17; // 現在地へ移動するときの拡大率。すでにこれより拡大していれば、そのまま動かす
 // 送る画像に入れる2枚の地図。scale は、地名が読めるように引き伸ばす倍率
 const IMAGE_MAPS = { near: { zoom: 18, scale: 1.5 }, wide: { zoom: 16, scale: 1.45 } };
-const post = { pin: null, at: null, place: null, view: null, token: 0, url: null };
+const post = { pin: null, at: null, place: null, view: null, token: 0, url: null, memo: null };
 
 // ---------- 場所の名前 ----------
 const coordText = (p) => `北緯${p.lat.toFixed(4)} 東経${p.lng.toFixed(4)}`;
@@ -161,7 +161,8 @@ function endPost(closed) {
   post.url = null;
   if (closed && post.view) map.setView(post.view.center, post.view.zoom); // 閉じたら、元の見え方に戻す
   post.view = null;
-  if (closed) tileCache.clear();
+  if (closed) { tileCache.clear(); post.memo = null; }
+  fitKeyboard();
 }
 
 function setPlace(latlng) {
@@ -305,7 +306,7 @@ const loadImage = (src, cors) => new Promise((resolve, reject) => {
 });
 
 // 送る画像の配色と書体
-const POST_COLOR = { back: '#e6ecea', text: '#1d4248', sub: '#4a686b', pin: '#c2553a' };
+const POST_COLOR = { memo: '#fdf3ed', back: '#e6ecea', text: '#1d4248', sub: '#4a686b', pin: '#c2553a' };
 const postFont = (weight, size) => `${weight} ${size}px "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif`;
 // 書体（Google Fonts、無料）は、写真の画面を開いたときに読む。読めないときは、端末の書体で描く
 function preparePostFont() {
@@ -319,8 +320,8 @@ function preparePostFont() {
   });
   return preparePostFont.job;
 }
-async function loadPostFont(text) {
-  const job = preparePostFont().then(() => Promise.all([400, 500, 700].map((w) => document.fonts.load(postFont(w, 40), text))));
+async function loadPostFont(text, weights = [400, 500, 700]) {
+  const job = preparePostFont().then(() => Promise.all(weights.map((w) => document.fonts.load(postFont(w, 40), text))));
   await Promise.race([job.catch(() => null), wait(5000)]);
 }
 
@@ -421,6 +422,56 @@ async function drawMiniMap(ctx, box, at, credits) {
   ctx.restore();
 }
 
+// 地図は、コメントを1字入れるたびに描き直さないように、場所を直すまで取っておく（shot.maps）
+function miniMapOf(shot, box, at, credits) {
+  const key = [box.zoom, box.w, box.h, at.lat, at.lng].join();
+  if (!shot.maps.has(key)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = box.w;
+    canvas.height = box.h;
+    shot.maps.set(key, drawMiniMap(canvas.getContext('2d'), { ...box, x: 0, y: 0 }, at, credits).then(() => canvas));
+  }
+  return shot.maps.get(key);
+}
+
+const MEMO_MAX = 120; // コメントの文字数の上限
+const MEMO_ROWS = 5; // コメントの行数の目安。これに収まるように、字を少し小さくする
+const NO_HEAD = /^[、。，．・：；？！゛゜ヽヾゝゞ々ー～…）」』】〕〉》”’ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ,.:;?!)\]}%]/; // 行の頭に置かない字
+const NO_TAIL = /[（「『【〔〈《“‘([{]$/; // 行の終わりに置かない字
+
+// 幅に収まるように、行に分ける。英数字は途中で切らない
+function wrapText(ctx, text, max) {
+  const over = (list) => ctx.measureText(list.join('')).width > max;
+  return text.split('\n').flatMap((part) => {
+    const rows = [];
+    let row = [];
+    for (const word of part.match(/[!-~]+|./gu) || []) {
+      for (const c of over([word]) ? [...word] : [word]) {
+        if (row.length && over([...row, c])) {
+          let cut = row.length;
+          while (cut && row.length - cut < 4 && (NO_HEAD.test(row[cut] ?? c) || NO_TAIL.test(row[cut - 1]))) cut -= 1;
+          if (!cut || row.length - cut > 3) cut = row.length; // 「ーーーー」のような続きは、そのまま切る
+          rows.push(row.slice(0, cut).join(''));
+          row = row.slice(cut);
+        }
+        row.push(c);
+      }
+    }
+    return [...rows, row.join('')];
+  });
+}
+// コメントの行と字の大きさを決める。改行が多すぎるときは、最後の行に続けて入れる
+function layoutMemo(ctx, memo, max) {
+  const lines = memo.replace(/^\s*\n|\s+$/g, '').split('\n');
+  const text = [...lines.slice(0, MEMO_ROWS - 1), lines.slice(MEMO_ROWS - 1).join('　')].join('\n').trimEnd();
+  if (!text) return { rows: [], size: 0, h: 0 };
+  for (let size = 44; ; size -= 2) {
+    ctx.font = postFont(500, size);
+    const rows = wrapText(ctx, text, max);
+    if (rows.length <= MEMO_ROWS || size <= 36) return { rows, size, h: Math.round(rows.length * size * 1.42 + 52) };
+  }
+}
+
 const IMAGE_W = 1440; // 送る画像の幅
 const PHOTO_PART = 0.625; // 縦長の写真のときの、写真の幅の割合
 const WIDE = 1.15; // 縦横の比がこれより大きい写真を、横長として扱う
@@ -441,21 +492,25 @@ function shrinkPhoto(img) {
 // 縦長や正方形の写真：左に写真、右に地図2枚（上が詳細図、下が広域図）、下に文字。
 // 横長の写真：上から 写真・文字・地図2枚（左が詳細図、右が広域図）。
 // 文字の欄は、左に住所と場所、右に撮影の時刻と日付。写真を大きく見せるため、低くする
-async function buildImage(photo, place, timeText, at) {
+// コメントがあるときは、いちばん下に欄を足す。memo は { date：撮影日時を出すか, on：コメントを出すか, text }
+async function buildImage(shot, place, at, memo) {
+  const { photo } = shot;
+  const timeText = memo.date ? shot.timeText : '';
   const W = IMAGE_W;
   const MAX_H = W * 1.5; // これより縦長だと、LINEのトーク画面で下が切れるおそれがある
-  const MAP_H = 640; // 横長の写真のときの、地図の高さ
   const GAP = 6; // 2枚の地図の間
   const PAD = 48; // 文字の左右の余白
   const PAD_Y = 34; // 文字の上下の余白
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
-  const shot = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
-  const [date, time] = shot ? [`${shot[1]} 撮影`, shot[2]] : [timeText, ''];
+  const known = timeText.match(/^(\S+日) (\S+) 撮影$/); // 撮影日時が不明のときは、1行で出す
+  const [date, time] = known ? [`${known[1]} 撮影`, known[2]] : [timeText, ''];
+  const memoText = memo.on ? memo.text : '';
+  if (memoText.trim()) await loadPostFont(memoText, [500]);
   await loadPostFont(place.title + place.landmark + timeText + '地図：国土地理院番街区レベル位置参照情報国土交通省町名勢調査の境界データ（、）を加工e-StatCODH河内長野市オープンデータ「」図参照');
 
   const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
-  const room = W - PAD * 2 - 60 - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
+  const room = W - PAD * 2 - (date && 60) - Math.max(width(postFont(500, 30), date), width(postFont(500, 44), time));
   const fit = (text, weight, size, min) => { // 幅に収まる文字の大きさ
     let n = size;
     while (n > min && width(postFont(weight, n), text) > room) n -= 1;
@@ -469,31 +524,35 @@ async function buildImage(photo, place, timeText, at) {
     small = Math.min(...rows.map((t) => fit(t, 500, 38, 26)));
   }
   const textH = Math.round(PAD_Y * 2 + Math.max(big * 1.16 + (small && 12 + small * (1.16 + (rows.length - 1) * 1.35)), time ? 98 : 0));
+  const note = layoutMemo(ctx, memoText, W - PAD * 2);
 
   const wide = photo.width / photo.height > WIDE;
-  const ratio = Math.min((wide ? W : W * PHOTO_PART) / photo.width, (MAX_H - textH - (wide ? MAP_H : 0)) / photo.height);
+  // 横長の写真のときの、地図の高さ。コメントで縦に長くなりすぎるときは、写真より先に地図を低くする
+  const mapH = wide ? Math.max(460, Math.min(640, Math.floor(MAX_H - textH - note.h - photo.height * W / photo.width))) : 0;
+  const ratio = Math.min((wide ? W : W * PHOTO_PART) / photo.width, (MAX_H - textH - note.h - mapH) / photo.height);
   const pw = Math.round(photo.width * ratio);
   const ph = Math.round(photo.height * ratio);
   const half = Math.round((W - GAP) / 2);
   const nearH = Math.round(ph * 0.4);
   const maps = wide // 地図の位置と大きさ
-    ? [{ ...IMAGE_MAPS.near, x: 0, y: ph + textH, w: half, h: MAP_H },
-      { ...IMAGE_MAPS.wide, x: half + GAP, y: ph + textH, w: W - half - GAP, h: MAP_H }]
+    ? [{ ...IMAGE_MAPS.near, x: 0, y: ph + textH, w: half, h: mapH },
+      { ...IMAGE_MAPS.wide, x: half + GAP, y: ph + textH, w: W - half - GAP, h: mapH }]
     : [{ ...IMAGE_MAPS.near, x: pw, y: 0, w: W - pw, h: nearH },
       { ...IMAGE_MAPS.wide, x: pw, y: nearH + GAP, w: W - pw, h: ph - nearH - GAP }];
   canvas.width = W;
-  canvas.height = ph + textH + (wide ? MAP_H : 0);
+  canvas.height = ph + textH + mapH + note.h;
   ctx.fillStyle = POST_COLOR.back;
   ctx.fillRect(0, 0, W, canvas.height);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(photo, wide ? (W - pw) / 2 : 0, 0, pw, ph);
   ctx.fillStyle = '#fff'; // 2枚の地図の間の線
-  if (wide) ctx.fillRect(half, ph + textH, GAP, MAP_H);
+  if (wide) ctx.fillRect(half, ph + textH, GAP, mapH);
   else ctx.fillRect(pw, nearH, W - pw, GAP);
-  await Promise.all([
-    drawMiniMap(ctx, maps[0], at, []),
-    drawMiniMap(ctx, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市ｵｰﾌﾟﾝﾃﾞｰﾀ「地番図ﾃﾞｰﾀ」を参照'] : [])]),
+  const drawn = await Promise.all([
+    miniMapOf(shot, maps[0], at, []),
+    miniMapOf(shot, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市ｵｰﾌﾟﾝﾃﾞｰﾀ「地番図ﾃﾞｰﾀ」を参照'] : [])]),
   ]);
+  drawn.forEach((c, i) => ctx.drawImage(c, maps[i].x, maps[i].y));
 
   const middle = ph + textH / 2;
   const write = (text, x, y, font, color, max) => {
@@ -508,6 +567,13 @@ async function buildImage(photo, place, timeText, at) {
   ctx.textAlign = 'right';
   if (time) write(time, W - PAD, middle - 26, postFont(500, 44), POST_COLOR.text);
   write(date, W - PAD, time ? middle + 28 : middle, postFont(500, 30), POST_COLOR.sub);
+  if (note.h) {
+    const top = canvas.height - note.h;
+    ctx.fillStyle = POST_COLOR.memo;
+    ctx.fillRect(0, top, W, note.h);
+    ctx.textAlign = 'left';
+    note.rows.forEach((t, i) => write(t, PAD, top + 26 + note.size * 1.42 * (i + 0.5), postFont(500, note.size), POST_COLOR.text));
+  }
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('画像を作れません'))), 'image/jpeg', 0.88);
   });
@@ -532,11 +598,12 @@ async function usePhoto(file, justShot) {
     const taken = exif || (justShot ? now : null);
     const stamp = taken || now;
     const shot = {
-      photo: shrinkPhoto(img), taken, now,
+      photo: shrinkPhoto(img), taken, now, maps: new Map(),
       timeText: taken ? `${ymdhm(taken)} 撮影` : `撮影日時不明（${mdhm(now)} 送信）`,
       name: `photo_${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}.jpg`,
     };
-    const made = await buildImage(shot.photo, place, shot.timeText, at);
+    post.memo ||= { date: true, on: false, text: '' }; // 「選び直す」で撮り直しても、入力したコメントは残す
+    const made = await buildImage(shot, place, at, post.memo);
     if (token !== post.token) return; // 作っている間に閉じられた
     showResult(shot, made, place, at, view);
   } catch (e) {
@@ -559,6 +626,7 @@ const SHARE_NOTE = 'LINE以外にも、LoGoチャットやメールで送付先�
 
 function showResult(shot, made, place, at, view) {
   const { taken, now } = shot;
+  const { memo } = post;
   const toFile = (blob) => new File([blob], shot.name, { type: 'image/jpeg' });
   let file = toFile(made.blob);
   const canShare = Boolean(navigator.canShare?.({ files: [file] }));
@@ -571,46 +639,97 @@ function showResult(shot, made, place, at, view) {
     ${canShare ? '' : '<p class="alert">この端末のブラウザからは直接送れません。画像を保存して、LINEで送ってください。</p>'}
     <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">送付先を選択</button>' : ''}<a class="btn ${canShare ? '' : 'main'}" id="madeSave" download="${esc(shot.name)}">画像を保存</a>
       <button class="btn" type="button" data-repost>選び直す</button></div>
+    <div class="memo">
+      <label><input type="checkbox" id="memoDate" ${memo.date ? 'checked' : ''}>撮影日時を表示（印字）する</label>
+      <label><input type="checkbox" id="memoOn" ${memo.on ? 'checked' : ''}>コメントを挿入する</label>
+      <div id="memoBox" ${memo.on ? '' : 'hidden'}><textarea id="memoText" rows="5" maxlength="${MEMO_MAX}" aria-label="コメント" placeholder="ここに入力すると、上の画像に入ります">${esc(memo.text)}</textarea>
+        <p class="note" id="memoCount"></p></div>
+    </div>
     <p class="note send" id="postNote">${canShare ? SHARE_NOTE : ''}</p>`);
   $('sheetTitle').innerHTML = '<span class="ask">場所がずれているときは地図の部分をタップしてください。</span><button class="link" type="button" id="madeHere">現在地に移動</button>';
   keepPost(view);
   const [img, tap, busy, share, save, note, here] = ['madeImg', 'madeTap', 'madeBusy', 'postShare', 'madeSave', 'postNote', 'madeHere'].map($);
 
+  const [memoDate, memoOn, memoBox, memoText, memoCount] = ['memoDate', 'memoOn', 'memoBox', 'memoText', 'memoCount'].map($);
+
   // できた画像を画面に出し、送れる・保存できるようにする
   const show = () => {
     const old = post.url;
     post.url = URL.createObjectURL(file);
-    img.onload = () => { tap.hidden = true; if (old) URL.revokeObjectURL(old); };
+    img.onload = () => {
+      tap.hidden = true;
+      if (old) URL.revokeObjectURL(old);
+      if (document.activeElement === memoText) showMemoBox();
+    };
     img.src = save.href = post.url;
-    img.alt = `${place.title}の写真。場所と日時、地図2枚入り`;
+    img.alt = `${place.title}の写真。${memo.date ? '場所と日時' : '場所'}、地図2枚${memo.on && memo.text.trim() ? '、コメント' : ''}入り`;
     if (share) share.disabled = false;
     busy.textContent = '';
   };
   show();
 
-  // 場所を直す。2枚の地図と住所を作り直し、終わるまでは前の画像を送れないようにする
-  const move = async (latlng) => {
-    const token = ++post.token;
-    const next = { lat: latlng.lat, lng: latlng.lng };
-    post.at = next;
+  // 場所（post.at）、撮影日時、コメントの変更に合わせて、画像を作り直す。終わるまでは前の画像を送れないようにする
+  let job = 0;
+  const remake = async () => {
+    const mine = ++job;
+    const { token, at: next } = post;
+    const late = () => mine !== job || token !== post.token; // 待つ間に、閉じた・もう一度直した
     if (share) share.disabled = true;
     save.removeAttribute('href');
-    busy.textContent = '場所を直しています…';
+    if (next !== at) busy.textContent = '場所を直しています…';
     note.textContent = canShare ? SHARE_NOTE : '';
     try {
-      const nextPlace = await placeOf(next);
-      if (token !== post.token) return; // 待つ間に、閉じた・もう一度直した
-      const nextMade = await buildImage(shot.photo, nextPlace, shot.timeText, next);
-      if (token !== post.token) return;
+      const nextPlace = next === at ? place : await post.place;
+      if (late()) return;
+      const nextMade = await buildImage(shot, nextPlace, next, memo);
+      if (late()) return;
       [at, place, made, file] = [next, nextPlace, nextMade, toFile(nextMade.blob)];
     } catch (e) {
-      if (token !== post.token) return;
+      if (late()) return;
       console.error(e);
-      post.at = at; // 直す前の場所と画像に戻す
-      note.textContent = '場所を直せませんでした。もう一度、地図をタップしてください。';
+      if (next === at) { // 前の画像は、いまの選択やコメントと違うので、送れないままにする
+        busy.textContent = '画像を作れませんでした';
+        return;
+      }
+      post.at = at; // 直す前の場所に戻す
+      await remake();
+      if (token === post.token) note.textContent = '場所を直せませんでした。もう一度、地図をタップしてください。';
+      return;
     }
     show();
   };
+  const move = (latlng) => {
+    post.token++;
+    post.at = { lat: latlng.lat, lng: latlng.lng };
+    post.place = placeOf(post.at);
+    shot.maps = new Map();
+    remake();
+  };
+
+  const count = () => { memoCount.textContent = `${memoText.value.length}／${MEMO_MAX}字${memoText.value.trimEnd().split('\n').length > MEMO_ROWS ? `（改行は${MEMO_ROWS}行までです。続きは${MEMO_ROWS}行目に入ります）` : ''}`; };
+  count();
+  memoDate.addEventListener('change', () => { memo.date = memoDate.checked; remake(); });
+  memoOn.addEventListener('change', () => {
+    memo.on = memoOn.checked;
+    memoBox.hidden = !memo.on;
+    if (memo.on) { memoText.focus(); showMemoBox(); }
+    if (memo.text.trim()) remake();
+  });
+  // 入力の途中（変換の前）の文字も、画像に入れる。続けて打っている間は、作り直しを少し待つ
+  let typing;
+  memoText.addEventListener('input', () => {
+    memo.text = memoText.value;
+    count();
+    job++; // 作りかけの画像は使わない
+    if (share) share.disabled = true;
+    save.removeAttribute('href');
+    clearTimeout(typing);
+    typing = setTimeout(() => { if (memoText.isConnected) remake(); }, 150);
+  });
+  memoText.addEventListener('focus', fitKeyboard);
+  // 変換を取り消す Esc で、画面が閉じないようにする
+  memoText.addEventListener('keydown', (e) => { if (e.isComposing || e.keyCode === 229) e.stopPropagation(); });
+
   img.addEventListener('click', (e) => {
     const k = IMAGE_W / img.clientWidth;
     const [x, y] = [e.offsetX * k, e.offsetY * k];
@@ -635,6 +754,30 @@ function showResult(shot, made, place, at, view) {
     }
   });
 }
+
+// コメントの入力欄が隠れているときは、見える所まで動かす。exact のときは、欄のすぐ上に画像が見えるように、いちばん下にそろえる
+function showMemoBox(exact) {
+  const body = $('sheetBody');
+  const gap = $('memoBox').getBoundingClientRect().bottom + 8 - body.getBoundingClientRect().bottom;
+  if (exact || gap > 0) body.scrollTop += gap;
+}
+// コメントの入力中は、詳細画面をキーボードの上に出し、画像の下のほう（コメントの欄）と入力欄が一緒に見えるようにする
+function fitKeyboard() {
+  const sheet = $('sheet');
+  const view = window.visualViewport;
+  const box = $('memoText');
+  let up = 0; // キーボードの高さ
+  if (view && view.scale < 1.05 && box && document.activeElement === box) {
+    const bottom = sheet.getBoundingClientRect().bottom + (parseFloat(sheet.style.bottom) || 0);
+    up = Math.round(bottom - view.offsetTop - view.height);
+  }
+  const open = up > 100;
+  sheet.classList.toggle('typing', open);
+  sheet.style.bottom = open ? `${up}px` : '';
+  sheet.style.maxHeight = open ? `${Math.round(view.height) - 6}px` : '';
+  if (open) showMemoBox(true);
+}
+for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, fitKeyboard);
 
 $('sheetBody').addEventListener('change', (e) => {
   const file = e.target.type === 'file' && e.target.files[0];
