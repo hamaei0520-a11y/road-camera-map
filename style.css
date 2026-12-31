@@ -8,6 +8,7 @@
   --video: #c2255c;
   --river: #1971c2;
   --spot: #2b8a3e;
+  --news: #ee5fa7;
   --shadow: 0 2px 8px rgba(23, 50, 77, .28);
 }
 * { box-sizing: border-box; }
@@ -53,11 +54,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border: 1px solid var(--line); border-radius: 19px; background: var(--panel);
   box-shadow: var(--shadow); font-size: 13px; color: var(--muted);
 }
-#filters button i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--c); }
-#filters button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
-#filters button[aria-pressed="true"] i { background: var(--c); }
 
-/* 「ハザードマップ等」の表示項目選択 */
+/* 表示項目選択 */
 #filters [data-menu] { color: var(--navy); font-size: 14px; font-weight: 700; border-color: var(--navy); }
 #filters [data-menu]::after { content: "▼"; font-size: 10px; }
 #filters [data-menu][aria-expanded="true"] { background: var(--navy); color: #fff; }
@@ -74,6 +72,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #hazardMenu .items small { font-size: 10px; font-weight: 400; }
 #hazardMenu .items svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #hazardMenu .items button[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: #fff; }
+#hazardMenu .items [style][aria-pressed="true"] { border-color: var(--c); background: var(--c); } /* 地図の印と同じ色にする */
+#hazardMenu .items path[fill] { fill: currentColor; }
 #hazardMenu .btns { margin: 8px 0 0; }
 #hazardMenu .btn { flex: 1; min-height: 38px; padding: 0 6px; font-size: 13px; }
 
@@ -171,7 +171,7 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
   position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%);
   display: grid; place-items: center; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: var(--shadow);
 }
-.pin.spot b { width: 24px; height: 24px; }
+.pin.spot b, .newspin b { width: 24px; height: 24px; }
 .pin svg { width: 17px; height: 17px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .pin em {
   position: absolute; left: 50%; top: 100%; transform: translate(-50%, -3px); padding: 0 5px; border-radius: 6px;
@@ -180,9 +180,9 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .pin.spot svg { width: 16px; height: 16px; stroke-width: 3.2; }
 .pin.spot em { top: calc(100% - 3px); }
 .pin em.cold { background: #1864ab; color: #fff; }
-/* 広域表示では、河川カメラと地点情報を小さい点にする（色はそのまま） */
-.far .pin.river b, .far .pin.spot b { width: 16px; height: 16px; }
-.far .pin.river svg, .far .pin.spot svg, .far .pin.spot em { display: none; }
+/* 広域表示では、河川カメラ、地点情報、ニュースを小さい点にする（色はそのまま） */
+.far .pin.river b, .far .pin.spot b, .far .newspin b { width: 16px; height: 16px; }
+.far .pin.river svg, .far .pin.spot svg, .far .pin.spot em, .far .newspin span { display: none; }
 .incident b {
   position: absolute; left: 6px; top: 6px; width: 24px; height: 24px; border-radius: 5px; background: var(--c); color: #fff;
   border: 2px solid #fff; box-shadow: var(--shadow); font: 700 13px/20px sans-serif; text-align: center;
@@ -290,3 +290,12 @@ label.btn:focus-within { outline: 3px solid #ffa94d; outline-offset: 2px; }
 @media (min-width: 700px) {
   #bottom { left: 50%; right: auto; bottom: 14px; transform: translateX(-50%); width: 560px; border-radius: 12px; overflow: hidden; }
 }
+
+/* 地域ニュース（news.js） */
+.newspin span { color: #fff; font-size: 13px; font-weight: 800; line-height: 1; }
+a.news {
+  display: block; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none;
+}
+#sheetBody a.news h3 { margin: 0 0 8px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+a.news h3 i { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 5px; background: #b8327a; color: #fff; font-size: 13px; font-style: normal; }
+a.news .btn { width: 100%; margin-top: 8px; }

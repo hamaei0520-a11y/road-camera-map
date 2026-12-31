@@ -343,12 +343,20 @@ function openHazardLegend() {
     <p class="note">地図を重ねると少し色が変わって見えます。最新で正確な内容は、各市のハザードマップで確かめてください。不動産取引の重要事項説明には使えません。</p>`);
 }
 
+// 「表示項目選択」の中身。「ハザードマップ等」では重ねる地図、ほかの画面では地図の印を選ぶ
+const menuItem = (attr, on, [name, note, icon], color) =>
+  `<button type="button" ${attr} aria-pressed="${on}"${color ? ` style="--c:${color}"` : ''}><svg viewBox="0 0 24 24">${icon}</svg>${name}<small>${note}</small></button>`;
 function renderHazardMenu() {
-  $('hazardMenu').innerHTML = `<div class="items">${Object.entries(HAZARD_ITEMS).map(([id, [name, note, icon]]) =>
-    `<button type="button" data-item="${id}" aria-pressed="${Boolean(hazard[id])}"><svg viewBox="0 0 24 24">${icon}</svg>${name}<small>${note}</small></button>`).join('')}</div>
-    <div class="btns">${hasHazard ? '<button class="btn" type="button" data-legend>色の意味</button>' : ''}<button class="btn" type="button" data-close>閉じる</button></div>`;
+  const isHazard = state.mode === 'hazard';
+  const items = isHazard
+    ? Object.entries(HAZARD_ITEMS).map(([id, item]) => menuItem(`data-item="${id}"`, Boolean(hazard[id]), item))
+    : [...Object.entries(TYPES).map(([id, t]) => menuItem(`data-type="${id}"`, visible[id] !== false, [t.short, t.note, ICONS[id]], t.color)),
+      ...(typeof news === 'object' ? [menuItem('data-news', news.on, ['地域ニュース', news.failed ? '取得できません' : '開店・催し等', NEWS_ICON], 'var(--news)')] : [])]; // news.js を読めないときは出さない
+  $('hazardMenu').innerHTML = `<div class="items">${items.join('')}</div>
+    <div class="btns">${isHazard && hasHazard ? '<button class="btn" type="button" data-legend>色の意味</button>' : ''}<button class="btn" type="button" data-close>閉じる</button></div>`;
 }
 function showHazardMenu(open) {
+  if (open) renderHazardMenu();
   $('hazardMenu').hidden = !open;
   $('filters').querySelector('[data-menu]')?.setAttribute('aria-expanded', open);
 }
@@ -363,7 +371,14 @@ $('hazardMenu').addEventListener('click', (e) => {
     updateHazard();
     updateChiban();
     renderHazardSub();
-  } else if ('legend' in t.dataset) openHazardLegend();
+  } else if (t.dataset.type) {
+    const type = t.dataset.type;
+    visible[type] = visible[type] === false;
+    t.setAttribute('aria-pressed', visible[type]);
+    if (visible[type]) groups[type].addTo(map); else map.removeLayer(groups[type]);
+    store.set('visible', visible);
+  } else if ('news' in t.dataset) toggleNews();
+  else if ('legend' in t.dataset) openHazardLegend();
   else {
     showHazardMenu(false);
     $('filters').querySelector('[data-menu]')?.focus({ preventScroll: true });
@@ -462,6 +477,7 @@ async function selectMode(id, variant, toLatest = false) {
   updateHazard();
   updateChiban();
   renderFilters();
+  if (typeof updateNews === 'function') updateNews(); // news.js は、この後で読み込む
   if (!mode.frames) {
     clearWeather();
     renderSub();
@@ -593,10 +609,10 @@ const ICONS = {
   spot: '<svg viewBox="0 0 24 24"><path d="M12 11v8"/><path d="M12 5.2v.1" stroke-width="4"/></svg>',
 };
 const TYPES = {
-  road: { label: '道路カメラ', short: '道路', color: 'var(--road)', items: ROAD_CAMS, z: 300 },
-  video: { label: '動画配信', short: '動画', color: 'var(--video)', items: VIDEO_CAMS, z: 200 },
-  spot: { label: '地点情報', short: '地点情報', color: 'var(--spot)', items: SPOTS, z: 100 },
-  river: { label: '河川カメラ', short: '河川', color: 'var(--river)', items: RIVER_CAMS, z: 0 },
+  road: { label: '道路カメラ', short: '道路', note: 'カメラ', color: 'var(--road)', items: ROAD_CAMS, z: 300 },
+  video: { label: '動画配信', short: '動画', note: '配信', color: 'var(--video)', items: VIDEO_CAMS, z: 200 },
+  spot: { label: '地点情報', short: '地点情報', note: '気温など', color: 'var(--spot)', items: SPOTS, z: 100 },
+  river: { label: '河川カメラ', short: '河川', note: 'カメラ', color: 'var(--river)', items: RIVER_CAMS, z: 0 },
 };
 const groups = {};
 const spotWeather = new Map();
@@ -650,15 +666,13 @@ function ask3d(go) {
   box.scrollTop = 0; // 小さい画面でも、文章の始めから見せる
 }
 
+// 地図が広く見えるよう、上のボタンは「表示項目選択」の1つにまとめる
 function renderFilters() {
-  if (state.mode === 'hazard') {
-    if (!$('filters').querySelector('[data-menu]')) $('filters').innerHTML = '<button type="button" data-menu aria-expanded="false" aria-controls="hazardMenu">表示項目選択</button><a class="mizu" href="3d/" data-3d>3D表示へ</a>';
-    renderHazardMenu();
-    return;
-  }
+  const kind = state.mode === 'hazard' ? 'hazard' : 'pins';
+  if ($('filters').dataset.kind === kind) return; // 同じ中身のままなら、開いているメニューを閉じない
+  $('filters').dataset.kind = kind;
+  $('filters').innerHTML = `<button type="button" data-menu aria-expanded="false" aria-controls="hazardMenu">表示項目選択</button>${kind === 'hazard' ? '<a class="mizu" href="3d/" data-3d>3D表示へ</a>' : ''}`;
   showHazardMenu(false);
-  $('filters').innerHTML = Object.entries(TYPES).map(([id, t]) =>
-    `<button type="button" data-type="${id}" aria-pressed="${visible[id] !== false}" style="--c:${t.color}"><i></i>${t.short}</button>`).join('');
 }
 $('filters').addEventListener('click', (e) => {
   if (e.target.closest('[data-menu]')) { showHazardMenu($('hazardMenu').hidden); return; }
@@ -671,15 +685,7 @@ $('filters').addEventListener('click', (e) => {
       history.replaceState(null, '', at); // ブラウザの「戻る」でも、同じ場所に戻れるようにする
       location.href = `3d/${at}`;
     });
-    return;
   }
-  const b = e.target.closest('[data-type]');
-  if (!b) return;
-  const id = b.dataset.type;
-  visible[id] = visible[id] === false;
-  b.setAttribute('aria-pressed', visible[id]);
-  if (visible[id]) groups[id].addTo(map); else map.removeLayer(groups[id]);
-  store.set('visible', visible);
 });
 
 // ---------- 詳細画面 ----------
