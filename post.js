@@ -640,8 +640,8 @@ function showResult(shot, made, place, at, view) {
     <div class="btns">${canShare ? '<button class="btn main" type="button" id="postShare">送付先を選択</button>' : ''}<a class="btn ${canShare ? '' : 'main'}" id="madeSave" download="${esc(shot.name)}">画像を保存</a>
       <button class="btn" type="button" data-repost>選び直す</button></div>
     <div class="memo">
-      <label><input type="checkbox" id="memoDate" ${memo.date ? 'checked' : ''}>撮影日時を表示（印字）する</label>
-      <label><input type="checkbox" id="memoOn" ${memo.on ? 'checked' : ''}>コメントを挿入する</label>
+      <div><label><input type="checkbox" id="memoDate" ${memo.date ? 'checked' : ''}>撮影日時を表示（印字）する</label></div>
+      <div><label><input type="checkbox" id="memoOn" ${memo.on ? 'checked' : ''}>コメントを挿入する</label></div>
       <div id="memoBox" ${memo.on ? '' : 'hidden'}><textarea id="memoText" rows="5" maxlength="${MEMO_MAX}" aria-label="コメント" placeholder="ここに入力すると、上の画像に入ります">${esc(memo.text)}</textarea>
         <p class="note" id="memoCount"></p></div>
     </div>
