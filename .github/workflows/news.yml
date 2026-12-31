@@ -3,7 +3,12 @@ name: 地域ニュースを集める
 
 on:
   schedule:
-    - cron: '23 20 * * *' # 日本時間の午前5時23分ごろ（混み具合で遅れることがある）
+    # 日本時間の午前3時41分、4時37分、5時23分、6時43分ごろ。GitHubが混んでいると、遅れたり、実行されなかったりするため、予備を置く。
+    # その日の分が集まっていれば、残りの回は何もせずに終わる
+    - cron: '41 18 * * *'
+    - cron: '37 19 * * *'
+    - cron: '23 20 * * *'
+    - cron: '43 21 * * *'
   workflow_dispatch: # 「Run workflow」を押して、手で動かすこともできる
 
 permissions:
@@ -19,15 +24,25 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main # 前の回が登録した news.json を見るため、いちばん新しいものを使う
+      - name: 今日の分が、もう集まっているか調べる（手で動かしたときは、いつも集める）
+        id: kyou
+        if: github.event_name == 'schedule'
+        run: |
+          if grep -q "\"made\":\"$(date -u -d '+9 hours' +%F)T" news.json; then echo 'sumi=yes' >> "$GITHUB_OUTPUT"; echo '今日の分は集まっています'; fi
       - name: 読んだ記事の控えを戻す（同じ記事を何度も読みに行かないため）
+        if: steps.kyou.outputs.sumi != 'yes'
         uses: actions/cache@v6
         with:
           path: news/cache.json
           key: news-${{ github.run_id }}
           restore-keys: news-
       - name: 集める
+        if: steps.kyou.outputs.sumi != 'yes'
         run: python3 -I news/atsumeru.py
       - name: 登録する
+        if: steps.kyou.outputs.sumi != 'yes'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -37,6 +52,7 @@ jobs:
           git pull --rebase
           git push
       - name: サイトの作り直しを頼む（自動の登録だけでは、公開サイトに反映されないため）
+        if: steps.kyou.outputs.sumi != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
