@@ -4,7 +4,7 @@
 // .bin は約5MBあるので、見ている所だけを読む。
 
 const CHIBAN_ZOOM = 16; // 区画の線を出し始める拡大率
-const CHIBAN_LABEL_ZOOM = 17; // 地番の文字を出し始める拡大率
+const CHIBAN_LABEL_ZOOM = 18; // 地番の文字を出し始める拡大率（17では密集しすぎる）
 const CHIBAN_MAX_ZOOM = 20; // 地番図のときだけ、ここまで拡大できる（ほかは18まで）
 const CHIBAN_LINE = '#ff3d9a'; // 線：明るいピンク
 const CHIBAN_TEXT = '#d6006f'; // 文字：濃いめのピンク（白いふちを付ける）
@@ -307,8 +307,8 @@ const ChibanLayer = L.Layer.extend({
 
   // 地番の文字。重なるときは、大きい区画のものだけを出す（拡大するほど、多く出る）
   _label(g, lots, zoom, X, Y, size) {
-    const px = zoom < 18 ? 11 : zoom < 19 ? 12 : zoom < 20 ? 13 : 14;
-    g.font = `700 ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif`;
+    const px = zoom < 19 ? 10.5 : zoom < 20 ? 11 : 12;
+    g.font = `400 ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif`;
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
     const used = new Map(); // 文字を置いた所。32px四方ごとに分けて、重なりを早く調べる
@@ -342,7 +342,7 @@ const ChibanLayer = L.Layer.extend({
       g.rotate(turn);
       g.textAlign = 'center';
       g.strokeStyle = 'rgba(255,255,255,.92)';
-      g.lineWidth = 3.5;
+      g.lineWidth = 2;
       g.strokeText(lot.no, 0, 0);
       g.fillStyle = CHIBAN_TEXT;
       g.fillText(lot.no, 0, 0);
