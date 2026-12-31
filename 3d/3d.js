@@ -104,7 +104,7 @@ const map = window.map3d = new Map3D({
       { id: 'kisei', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ee272f', 'line-width': 4.5 } },
       { id: 'tatemono', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['get', 'wall'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } },
       { id: 'yane', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['get', 'roof'], 'fill-extrusion-base': ['get', 'h'], 'fill-extrusion-height': ['+', ['get', 'h'], 0.4] } }, // 屋根：建物の上に薄い板を載せる
-      { id: 'lotNos', type: 'symbol', source: 'lotNos', minzoom: 16, layout: { 'text-field': ['get', 'no'], 'text-size': 12, 'text-font': ['Light', 'Helvetica Neue', 'Segoe UI', 'Roboto', 'sans-serif'], 'symbol-sort-key': ['get', 'order'], 'text-padding': 5 }, paint: { 'text-color': CHIBAN_TEXT, 'text-halo-color': '#fff', 'text-halo-width': 1.2 } },
+      { id: 'lotNos', type: 'symbol', source: 'lotNos', minzoom: 17, layout: { 'text-field': ['get', 'no'], 'text-size': 10.5, 'text-font': ['Light', 'Helvetica Neue', 'Segoe UI', 'Roboto', 'sans-serif'], 'symbol-sort-key': ['get', 'order'], 'text-padding': 5 }, paint: { 'text-color': CHIBAN_TEXT, 'text-halo-color': '#fff', 'text-halo-width': 0.9 } },
       { id: 'kansui', type: 'symbol', source: 'kansui', layout: { 'icon-image': 'kansui', 'icon-allow-overlap': true } },
     ],
     terrain: { source: 'dem', exaggeration: 1 },
