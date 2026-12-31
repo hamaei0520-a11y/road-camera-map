@@ -8,9 +8,11 @@
 守ること
 - 載せるのは、種類・店や催しの名前・場所・日付・情報元の名前・記事のアドレスだけ。記事の見出し、文章、写真は news.json に入れない
 - 場所は、番地か施設の名前まで確かに分かったものだけを載せる。町名までしか分からないものは載せない
+- 番地の正しい位置が分からないもの（rough）は、地図に印を出さず、一覧の中だけに出す
+- 印の場所が違うとき、分からないときは、news/ichi.json に正しい位置を書く（ほかの方法より先に使う）
 - 相手のサイトに負担をかけないよう、同じサイトは1件ずつ、間をあけて読む。一度読んだ記事は控え（news/cache.json。公開しない）を使う
 """
-import concurrent.futures, datetime, html, json, math, pathlib, re, sys, threading, time, unicodedata, urllib.parse, urllib.request
+import concurrent.futures, datetime, gzip, html, json, math, pathlib, re, sys, threading, time, unicodedata, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -68,6 +70,7 @@ ALIAS = {plain(a): plain(b) for a, b in ALIAS.items()}
 PLACES = {**LANDMARKS, **{a: LANDMARKS[b] for a, b in ALIAS.items() if b in LANDMARKS}}
 
 BANCHI = {c: json.loads((ROOT / f'banchi/{c}.json').read_text('utf-8')) for c in ('27216', '27219')}
+JUSHO = json.loads(gzip.decompress((HERE / 'jusho.json.gz').read_bytes())) # 住居表示の「○番○号」の位置（.claude/tools/jusho_build.py で作る）
 TOWNS = {c: json.loads((ROOT / f'kyokai/{c}.json').read_text('utf-8')) for c in ('27216', '27219')}
 
 def load_lots():
@@ -112,6 +115,14 @@ def split_address(address):
     if not m: return None
     return m[1], m[2].replace('ヶ丘', 'ケ丘'), [int(n) for n in re.findall(r'\d+', m[3] or '')]
 
+def fixed(address, name):
+    """news/ichi.json に、手で書いた位置があれば返す。住所か名前が同じもの"""
+    for key, spot in json.loads((HERE / 'ichi.json').read_text('utf-8'))['位置'].items():
+        a = split_address(key)
+        if (a and a[2] and a == split_address(address or '')) or (not (a and a[2]) and plain(key) == plain(name or '') != ''):
+            return (*spot, '手で書いた位置')
+    return None
+
 class NoAnswer(Exception): pass # 住所検索につながらない
 
 def gsi(query):
@@ -133,6 +144,12 @@ def by_address(address):
     same = lambda t: t.replace('ヶ', 'ケ').replace('が丘', 'ケ丘')
     chome = f'{town}{KAN[nums[0]]}丁目' if nums[0] < 10 and len(nums) > 1 else None
     names = [(t, nums[1:]) for t in [chome] if t] + [(town, nums)]
+    for t, rest in names:
+        for key, spots in JUSHO.get(code, {}).items():
+            if same(key) != same(t): continue
+            for n in range(len(rest), 1, -1): # 「4-3-82」の後に部屋番号などが続くときは、号までで調べる
+                p = spots.get('-'.join(map(str, rest[:n])))
+                if p: return (34 + p[0] / 1e5, 135 + p[1] / 1e5, '住居表示')
     for t, rest in names:
         for key, row in BANCHI.get(code, {}).items():
             if same(key) != same(t): continue
@@ -265,7 +282,7 @@ def goguy(host, label):
                 if big and plain(big[0]) in plain(name):
                     name = big[0] + ('（一部）' if plain(big[0]) + 'の' in plain(title) else 'の中の店舗')
             mark = by_name(place) or next((m for m in map(by_name, quoted) if m), None)
-            try: spot = (mark[1], mark[2], '目印 ' + mark[0]) if mark else by_address(address) if address else None
+            try: spot = fixed(address, name) or ((mark[1], mark[2], '目印 ' + mark[0]) if mark else by_address(address) if address else None)
             except NoAnswer: unsure.add(url); log.append(('住所検索につながらない（次の回に調べ直す）', title)); continue
             if not spot:
                 mark = in_title(re.sub(r'【.*?】', '', title))
