@@ -7,7 +7,7 @@ const NEWS_KINDS = { open: '開', close: '閉', event: '催', sale: '売' }; // 
 const NEWS_ICON = '<path d="M3 5h14v14H5a2 2 0 0 1-2-2zM17 9h4v8a2 2 0 0 1-4 0M6.5 9h7M6.5 12.5h7M6.5 16h4"/>';
 const NEWS_SAME = 30; // この距離までの印は、1つにまとめる（m）
 const NEWS_OLD = 3; // 集めてからこの日数を過ぎたら、更新が止まっていることを知らせる
-const news = { old: false, on: store.get('news', false) === true, group: null, job: null, failed: false, made: '' };
+const news = { old: false, on: store.get('news', false) === true, group: null, job: null, failed: false, made: '', nowhere: [] };
 
 const newsDay = (s) => {
   const d = new Date(`${s}T00:00`);
@@ -34,11 +34,12 @@ function newsCard(x) {
   ];
   return `<a class="news" href="${esc(x.url)}" target="_blank" rel="noopener">
     <h3><i>${esc(x.label)}</i>${esc(x.name)}</h3>${facts(rows)}
-    ${x.rough ? '<p class="note">印は、おおよその位置です（100mほどずれることがあります）。</p>' : ''}
+    ${x.rough ? '<p class="note">番地の正しい位置が分からないため、地図に印を出していません。</p>' : ''}
     <span class="btn main">${esc(site)}${site === '号外NET' ? 'の記事' : ''}を見る</span></a>`;
 }
 function openNews(list) {
   openSheet(list.length > 1 ? `地域ニュース（${list.length}件）` : '地域ニュース', `${list.map(newsCard).join('')}
+    ${news.nowhere.length ? `<details><summary class="link">地図に印を出せないニュース（${news.nowhere.length}件）</summary>${news.nowhere.map(newsCard).join('')}</details>` : ''}
     ${news.old ? `<p class="alert old">${esc(news.made)}から、情報の更新が止まっています。</p>` : ''}
     <p class="note">${esc(news.made)}に自動で集めた情報です。まちがいや、その後の変更があるかもしれません。出かける前に、情報元のページで確かめてください。</p>`);
 }
@@ -52,8 +53,10 @@ async function loadNews() {
   const data = await getJson('news.json');
   const today = newsToday();
   const spots = [];
+  news.nowhere = []; // 番地の正しい位置が分からないもの。違う場所に印を出さないように、一覧だけに出す
   for (const x of data.items) {
     if (!NEWS_KINDS[x.kind] || x.until < today || !/^https:\/\//.test(x.url)) continue;
+    if (x.rough) { news.nowhere.push(x); continue; }
     const near = spots.find((s) => map.distance(s[0], x) <= NEWS_SAME);
     if (near) near.push(x); else spots.push([x]);
   }
