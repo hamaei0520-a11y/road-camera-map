@@ -37,7 +37,7 @@ map.createPane('chiban').style.cssText = 'z-index: 355; pointer-events: none;';
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
 const bases = {
-  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 18, attribution: GSI }),
+  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false, attribution: GSI }), // 指で動かしている間も、次の画像を読む
 };
 let currentBase = null;
 let googleReady = false;
@@ -49,6 +49,15 @@ function setBase(name) {
   next.addTo(map);
   if (next.bringToBack) next.bringToBack();
   currentBase = next;
+}
+// 航空写真で完全に隠れている間は、下の地図を外す（見えない画像を読まないようにして、表示を速くする）
+function syncBase() {
+  const photo = state.mode === 'hazard' && hazardLayers.photo;
+  const hidden = photo && photo.ready && !photo.lack?.() && hazard.clear === 0;
+  if (!currentBase || hidden === !map.hasLayer(currentBase)) return;
+  if (hidden) { map.removeLayer(currentBase); return; }
+  currentBase.addTo(map);
+  if (currentBase.bringToBack) currentBase.bringToBack();
 }
 
 // 気象庁の雨雲・積雪タイルは偶数の拡大率（4・6・8・10）だけに中身がある
@@ -271,7 +280,11 @@ function updateHazard() {
     for (const [id, names] of Object.entries(HAZARD_TILES)) {
       if (hazard[id]) for (const name of names) wanted[name] = () => new HazardLayer(name, opacity, renderHazardSub);
     }
-    if (hazard.photo) wanted.photo = () => photoLayer(1 - hazard.clear / 100);
+    if (hazard.photo) {
+      wanted.photo = () => photoLayer(1 - hazard.clear / 100)
+        .on('load', (e) => { e.target.ready = true; syncBase(); }) // 写真がそろうまでは、下の地図を見せておく
+        .on('tileerror', (e) => { e.tile.lack = true; syncBase(); }); // 写真のない所では、下の地図を出す
+    }
     if (hazard.road) wanted.road = () => douroLayer(openKisei, openKansui);
   }
   for (const id of Object.keys(hazardLayers)) {
@@ -283,6 +296,7 @@ function updateHazard() {
     if (!hazardLayers[id]) hazardLayers[id] = make().addTo(map);
     else if (hazardLayers[id] instanceof HazardLayer) hazardLayers[id].setOpacity(opacity);
   }
+  syncBase();
   // この画面では、道路・動画・地点情報・河川の印をいつも全部出す。ほかの画面に戻ると、前の選び方に戻る
   for (const id of Object.keys(TYPES)) {
     if (on || visible[id] !== false) groups[id].addTo(map); else map.removeLayer(groups[id]);
@@ -560,6 +574,7 @@ $('sub').addEventListener('input', (e) => {
     $('clearText').textContent = `${hazard.clear}%`;
     e.target.style.setProperty('--clear', hazard.clear / 100);
     hazardLayers.photo?.setOpacity(1 - hazard.clear / 100);
+    syncBase();
     clearTimeout(clearTimer);
     clearTimer = setTimeout(() => store.set('hazard', hazard), 300);
   }

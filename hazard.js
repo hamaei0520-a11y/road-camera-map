@@ -15,7 +15,7 @@ const DOURO_PAGE = 'https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/';
 // 区域のない所は、画像そのものがない（404）。通信の失敗と見分けて、「区域なし」と誤解させないようにする
 const HazardLayer = L.GridLayer.extend({
   options: {
-    pane: 'hazard', maxNativeZoom: 17, maxZoom: 20, updateWhenIdle: true, keepBuffer: 1,
+    pane: 'hazard', maxNativeZoom: 17, maxZoom: 20, updateWhenIdle: false, updateWhenZooming: false, keepBuffer: 1, // 指で動かしている間も、次の画像を読む
     attribution: '<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>',
   },
   initialize(name, opacity, onStatus) {
@@ -53,10 +53,22 @@ const HazardLayer = L.GridLayer.extend({
   failed() { return Object.values(this._tiles || {}).some((t) => t.current && t.el.failed); },
 });
 
-const photoLayer = (opacity) => L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
-  pane: 'photo', maxZoom: 20, maxNativeZoom: 18, opacity,
-  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>',
-});
+// 航空写真。画面のすぐ外側（SAKIYOMI の幅）も先に読み、動かしたときに欠けて見えないようにする
+const SAKIYOMI = 100; // px
+function photoLayer(opacity) {
+  const layer = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
+    pane: 'photo', maxZoom: 20, maxNativeZoom: 18, opacity, updateWhenIdle: false,
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>',
+  });
+  layer.lack = () => Object.values(layer._tiles || {}).some((t) => t.current && t.el.lack); // いま出している中に、読めなかった写真があるか
+  const area = layer._getTiledPixelBounds;
+  layer._getTiledPixelBounds = function (center) {
+    const b = area.call(this, center);
+    if (!this.ready) return b; // 開いたときは、見える所だけを急いで読む
+    return L.bounds(b.min.subtract([SAKIYOMI, SAKIYOMI]), b.max.add([SAKIYOMI, SAKIYOMI]));
+  };
+  return layer;
+}
 
 // 事前通行規制区間（赤い線）と、道路の冠水想定箇所（黄色い三角）
 function douroLayer(onKisei, onKansui) {
