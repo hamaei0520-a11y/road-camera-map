@@ -4,7 +4,7 @@ const { Map: Map3D, NavigationControl, GeolocateControl, ScaleControl, Attributi
 // 別のサイトにある部品は、そのままでは裏で動かせないので、読み込むだけの小さなファイルを挟む
 setWorkerUrl(URL.createObjectURL(new Blob([`import '${LIB}/maplibre-gl-worker.mjs';`], { type: 'text/javascript' })));
 
-const { buildingsNear } = await import('./tatemono.js?3');
+const { buildingsNear } = await import('./tatemono.js?4');
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -93,7 +93,7 @@ const map = window.map3d = new Map3D({
       kansui: { type: 'geojson', data: road(KANSUI) },
       lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工。2026年1月1日時点の参考図のため、土地の境界や権利を示すものではありません' },
       lotNos: { type: 'geojson', data: empty },
-      tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度）を加工。屋根の色は国土地理院の航空写真を加工、壁の色は推定' },
+      tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度・堺市2024年度）を加工。屋根の色は国土地理院の航空写真を加工、壁の色は推定' },
     },
     layers: [
       { id: 'pale', type: 'raster', source: 'pale', layout: { visibility: 'none' } },
