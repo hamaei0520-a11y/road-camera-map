@@ -227,7 +227,7 @@ const MODES = {
       const past = now.filter((f) => f.elements.includes('hrpns')).sort(byTime).slice(-13);
       const future = next.filter((f) => f.elements.includes('hrpns')).sort(byTime);
       const list = [...past, ...future].map((f, i) => ({
-        ...f, label: `${hm(parseJma(f.validtime))} ${i < past.length ? '実況' : '予報'}`,
+        ...f, forecast: i >= past.length, label: `${hm(parseJma(f.validtime))} ${i < past.length ? '実況' : '予報'}`,
       }));
       return { list, start: past.length - 1 };
     },
@@ -244,7 +244,7 @@ const MODES = {
       const past = has.filter((f) => f.basetime === f.validtime).slice(-24);
       const future = has.filter((f) => f.basetime === latest && f.validtime > latest);
       const list = [...past, ...future].map((f, i) => ({
-        ...f, label: `${mdhm(parseJma(f.validtime))} ${i < past.length ? '解析' : '予報'}`,
+        ...f, forecast: i >= past.length, label: `${mdhm(parseJma(f.validtime))} ${i < past.length ? '解析' : '予報'}`,
       }));
       return { list, start: past.length - 1 };
     },
@@ -534,9 +534,17 @@ function renderSub() {
     ${seg ? `<div class="row note">${esc(mode.unit)}</div>` : ''}`;
 }
 
+// 時刻を出す。予報のときは、時刻とスライダーを緑色にして、実況（解析）と見分けられるようにする
+function showWhen(n) {
+  const f = state.frames[n];
+  $('when').textContent = f.label;
+  $('time').style.setProperty('--pos', n / Math.max(1, state.frames.length - 1));
+  $('sub').classList.toggle('yohou', f.forecast);
+}
+
 function showFrame() {
   const f = state.frames[state.index];
-  $('when').textContent = f.label;
+  showWhen(state.index);
   const old = state.layer;
   const next = MODES[state.mode].layer(f, state.variant);
   state.layer = next;
@@ -597,7 +605,7 @@ $('sub').addEventListener('input', (e) => {
   }
   if (e.target.id !== 'time') return;
   const n = Number(e.target.value);
-  $('when').textContent = state.frames[n].label;
+  showWhen(n);
   clearTimeout(timeTimer);
   timeTimer = setTimeout(() => stepTo(n), 150);
 });
