@@ -94,7 +94,7 @@ const map = window.map3d = new Map3D({
       kisei: { type: 'geojson', data: road(KISEI), attribution: '道路防災情報：近畿地方整備局のデータを加工' },
       kansui: { type: 'geojson', data: road(KANSUI) },
       kouen: { type: 'geojson', data: newNames },
-      lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工。2026年1月1日時点の参考図のため、土地の境界や権利を示すものではありません' },
+      lots: { type: 'geojson', data: empty, attribution: '地番図：<a href="https://www.city.kawachinagano.lg.jp/soshiki/25/3461.html" target="_blank" rel="noopener">河内長野市オープンデータ</a>「地番図データ」を加工（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。2026年1月1日時点の参考図のため、土地の境界や権利を示すものではありません' },
       lotNos: { type: 'geojson', data: empty },
       tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度・堺市2024年度）を加工。屋根の色は国土地理院の航空写真を加工、壁の色は推定' },
     },
