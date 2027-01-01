@@ -73,6 +73,18 @@ const road = (list) => ({
     geometry: item.lines ? { type: 'MultiLineString', coordinates: item.lines.map((l) => l.map(([y, x]) => [x, y])) } : { type: 'Point', coordinates: [item.lng, item.lat] },
   })),
 });
+// 下の地図にまだ載っていない公園（kouen.js）。読めなかったときは、出さないだけにする
+const parks = typeof KOUEN === 'undefined' ? [] : KOUEN.flatMap(({ name, sub, areas }) => areas.map((a) => ({ ...a, text: `${name}\n${sub}`, ring: [...a.ring, a.ring[0]].map(([y, x]) => [x, y]) })));
+const parkData = (geometry) => ({ type: 'FeatureCollection', features: parks.map((a) => ({ type: 'Feature', properties: { text: a.text, from: a.from - 1 }, geometry: geometry(a) })) }); // 3Dの拡大率は、2Dより1小さい
+const parkColor = (name) => (parks.length ? { fill: KOUEN_FILL, line: KOUEN_LINE, text: KOUEN_TEXT }[name] : '#000');
+// 公園になる前の建物（取り壊した団地）。建物のデータが古いので、公園の中にあるものは出さない
+const inPark = ({ geometry: { coordinates: [ring] } }) => {
+  const [x, y] = [0, 1].map((k) => ring.slice(1).reduce((sum, p) => sum + p[k], 0) / (ring.length - 1));
+  return parks.some((a) => a.ring.reduce((inside, [x1, y1], i) => {
+    const [x2, y2] = a.ring[i && i - 1];
+    return (y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1 ? !inside : inside;
+  }, false));
+};
 const EKIMAE = 'lat=34.4512&lng=135.5731&z=17'; // 場所の指定がないとき（URLだけで開いたとき）は、建物が見える河内長野駅前から始める
 const from = new URLSearchParams(location.hash.slice(1) || location.search.slice(1) || EKIMAE); // #lat=&lng=&z= で、見る場所を受け取る。z は本体の地図の拡大率（3Dの地図より1大きい）
 const AREA = [[135.2, 34.2], [135.85, 34.65]]; // 3Dで見られる範囲（西南の端と東北の端）
@@ -91,6 +103,8 @@ const map = window.map3d = new Map3D({
       ...Object.fromEntries(names.map((n) => [n, raster(`hazard://disaportaldata.gsi.go.jp/raster/${n}/{z}/{x}/{y}.png`, 17, '<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>')])),
       kisei: { type: 'geojson', data: road(KISEI), attribution: '道路防災情報：近畿地方整備局のデータを加工' },
       kansui: { type: 'geojson', data: road(KANSUI) },
+      kouen: { type: 'geojson', data: parkData((a) => ({ type: 'Polygon', coordinates: [a.ring] })) },
+      kouenNa: { type: 'geojson', data: parkData((a) => ({ type: 'Point', coordinates: [a.label[1], a.label[0]] })) },
       lots: { type: 'geojson', data: empty, attribution: '地番図：河内長野市オープンデータを加工。2026年1月1日時点の参考図のため、土地の境界や権利を示すものではありません' },
       lotNos: { type: 'geojson', data: empty },
       tatemono: { type: 'geojson', data: empty, attribution: '建物：<a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">国土交通省 PLATEAU</a>（河内長野市2025年度・和泉市2023年度・堺市2024年度）を加工。屋根の色は国土地理院の航空写真を加工、壁の色は推定' },
@@ -98,12 +112,15 @@ const map = window.map3d = new Map3D({
     layers: [
       { id: 'pale', type: 'raster', source: 'pale', layout: { visibility: 'none' } },
       { id: 'photo', type: 'raster', source: 'photo' },
+      { id: 'kouen', type: 'fill', source: 'kouen', paint: { 'fill-color': parkColor('fill'), 'fill-opacity': 0.5 } },
+      { id: 'kouenLine', type: 'line', source: 'kouen', paint: { 'line-color': parkColor('line'), 'line-width': 1.5, 'line-opacity': 0.9 } },
       ...names.map((n) => ({ id: n, type: 'raster', source: n, paint: { 'raster-opacity': HAZARD_OPACITY_PHOTO, 'raster-fade-duration': 0 } })),
       { id: 'lots', type: 'line', source: 'lots', minzoom: 14.5, paint: { 'line-color': CHIBAN_LINE, 'line-width': ['interpolate', ['linear'], ['zoom'], 14.5, 0.6, 18, 2] } },
       { id: 'kiseiEdge', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 8 } },
       { id: 'kisei', type: 'line', source: 'kisei', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ee272f', 'line-width': 4.5 } },
       { id: 'tatemono', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['get', 'wall'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-vertical-gradient': false } },
       { id: 'yane', type: 'fill-extrusion', source: 'tatemono', minzoom: 14.5, paint: { 'fill-extrusion-color': ['get', 'roof'], 'fill-extrusion-base': ['get', 'h'], 'fill-extrusion-height': ['+', ['get', 'h'], 0.4] } }, // 屋根：建物の上に薄い板を載せる
+      { id: 'kouenNa', type: 'symbol', source: 'kouenNa', filter: ['>=', ['zoom'], ['get', 'from']], layout: { 'text-field': ['get', 'text'], 'text-size': 12, 'text-font': ['Bold', 'Helvetica Neue', 'Segoe UI', 'Roboto', 'sans-serif'], 'text-allow-overlap': true }, paint: { 'text-color': parkColor('text'), 'text-halo-color': '#fff', 'text-halo-width': 1.6 } },
       { id: 'lotNos', type: 'symbol', source: 'lotNos', minzoom: 17, layout: { 'text-field': ['get', 'no'], 'text-size': 10.5, 'text-font': ['Light', 'Helvetica Neue', 'Segoe UI', 'Roboto', 'sans-serif'], 'symbol-sort-key': ['get', 'order'], 'text-padding': 5 }, paint: { 'text-color': CHIBAN_TEXT, 'text-halo-color': '#fff', 'text-halo-width': 0.9 } },
       { id: 'kansui', type: 'symbol', source: 'kansui', layout: { 'icon-image': 'kansui', 'icon-allow-overlap': true } },
     ],
@@ -174,7 +191,7 @@ async function updateBuildings() {
   busy(true);
   try {
     await buildingsNear(lng, lat, far, (features) => {
-      if (token === bldgToken) map.getSource('tatemono').setData({ type: 'FeatureCollection', features });
+      if (token === bldgToken) map.getSource('tatemono').setData({ type: 'FeatureCollection', features: features.filter((f) => !inPark(f)) });
     });
     if (token === bldgToken) shown.tatemono = { lat, lng, far };
     trouble('建物', false);
