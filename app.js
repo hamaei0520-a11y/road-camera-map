@@ -580,8 +580,8 @@ $('sub').addEventListener('click', (e) => {
     updateTraffic();
     renderSub();
   } else if ('traffic' in t.dataset) t.href = googleTrafficUrl(); // いま見ている場所で開く
-  else if ('jartic' in t.dataset) t.href = jarticUrl();
-  else if ('yahoo' in t.dataset) t.href = yahooMapUrl();
+  else if ('jartic' in t.dataset) askOutside(e, t, jarticUrl(), '日本道路交通情報センター（JARTIC）', '道路交通情報');
+  else if ('yahoo' in t.dataset) askOutside(e, t, yahooMapUrl(), 'Yahoo!天気・災害', '災害マップ（みんなの投稿）');
 });
 let timeTimer;
 let clearTimer;
@@ -648,7 +648,7 @@ function ask3d(go) {
   if (ago >= 0 && ago < SKIP_3D_DAYS * 24 * 60 * 60 * 1000) { go(); return; }
   const box = document.createElement('dialog');
   if (!box.showModal) { go(); return; } // 古いブラウザでは、案内を出さずに開く
-  box.id = 'ask3d';
+  box.className = 'kakunin';
   box.setAttribute('aria-label', '3D表示の注意事項');
   // URLは、押して開くと通信量がかかるので、リンクにせず文字だけにする
   box.innerHTML = `<p>3Dマップは、国土交通省「PLATEAU」の建物データについて可能な限り通信量が少なくなるよう、外形と高さだけを取り出したものに加工しています。</p>
@@ -665,6 +665,26 @@ function ask3d(go) {
   document.body.append(box);
   box.showModal();
   box.scrollTop = 0; // 小さい画面でも、文章の始めから見せる
+}
+
+// 外部サイトへ移る前の確認。OKで別のタブに開く。地図は動かさないので、どちらを押しても元の画面のまま
+function askOutside(e, link, url, site, page) {
+  link.href = url; // いま見ている場所で開く
+  const box = document.createElement('dialog');
+  if (!box.showModal) return; // 古いブラウザでは、確認を出さずにそのまま開く
+  e.preventDefault();
+  box.className = 'kakunin';
+  box.setAttribute('aria-labelledby', 'askTitle');
+  box.innerHTML = `<h2 id="askTitle">外部サイトに移動します</h2>
+    <p class="ref"><strong>${esc(site)}</strong><br>${esc(page)}</p>
+    <p>別の画面（タブ）で開きます。<br>よろしいですか？</p>
+    <div class="btns"><a class="btn main" href="${esc(url)}" target="_blank" rel="noopener" data-ok>OK</a><button type="button" class="btn" data-no>キャンセル</button></div>`;
+  box.addEventListener('click', ({ target }) => {
+    if (target.closest('[data-no], [data-ok]')) setTimeout(() => box.close()); // リンクが開いてから閉じる
+  });
+  box.addEventListener('close', () => box.remove());
+  document.body.append(box);
+  box.showModal();
 }
 
 // 地図が広く見えるよう、上のボタンは「表示項目選択」の1つにまとめる
