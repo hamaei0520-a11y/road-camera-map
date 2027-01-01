@@ -470,6 +470,7 @@ async function selectMode(id, variant, toLatest = false) {
   const token = ++state.token;
   const keepTime = !toLatest && id === state.mode && variant && state.frames[state.index]?.label;
   state.mode = id;
+  $('bottom').dataset.mode = id; // 下の欄の背景を変える（style.css）
   state.variant = variant || mode.variants?.[0].id || null;
   renderModes();
   setBase(mode.base());
