@@ -29,10 +29,19 @@
   #bar .seg { flex: none; border-color: #8fa1b3; }
   #bar .seg button { min-height: 36px; padding: 0 9px; color: var(--navy); font-size: 13px; font-weight: 700; }
   #bar .seg button[aria-pressed=true] { color: #fff; }
-  /* 2D表示に戻る：「3D表示へ」と同じ形（mizutama.css）。下の欄は白地なので、透ける代わりに、ふちへ薄い影の色を付ける */
+  /* 2D表示に戻る：「3D表示へ」と同じ形（mizutama.css）で、色は淡い水色。左下に黄色、右下にピンクをほんの少し入れる。外側の影は付けない */
   #back { margin-right: auto; min-height: 36px; padding: 0 13px; border-radius: 18px; -webkit-backdrop-filter: none; backdrop-filter: none;
-    background: radial-gradient(ellipse 54% 74% at 50% 52%, rgba(255, 255, 255, .95), rgba(255, 255, 255, .7) 58%, rgba(255, 255, 255, 0)), linear-gradient(#a9b6b4, #87958f);
-    box-shadow: inset 0 0 5px rgba(255, 255, 255, .55), inset 0 -3px 5px -2px rgba(255, 255, 255, .75), 0 0 0 .5px rgba(20, 50, 80, .35); } /* 外側の影は付けない */
+    background: radial-gradient(ellipse 46% 62% at 50% 50%, rgba(255, 255, 255, .95) 25%, rgba(255, 255, 255, 0)),
+      radial-gradient(ellipse 22% 80% at 93% 92%, rgba(255, 224, 236, .9), rgba(255, 224, 236, 0)),
+      radial-gradient(ellipse 22% 70% at 13% 100%, rgba(255, 248, 214, .88), rgba(255, 248, 214, 0)),
+      linear-gradient(#cbe8fa, #d6edfb);
+    box-shadow: inset 0 0 0 1px rgba(125, 185, 226, .6), inset 0 0 0 2px rgba(255, 255, 255, .55), inset 0 -2px 3px rgba(110, 180, 225, .3); }
+  /* 上の面のつや */
+  #back::before { inset: 2.5px 9px auto; height: 12px; padding: 0; border-radius: 10px 10px 50% 50% / 9px 9px 4px 4px; background: linear-gradient(rgba(255, 255, 255, .75), rgba(255, 255, 255, .1)); -webkit-mask: none; mask: none; }
+  /* 光の反射：左上、左の小さな粒、右端、右下 */
+  #back::after { inset: 0; height: auto; border-radius: 0;
+    background: radial-gradient(ellipse 9px 3.6px at 19px 7.5px, #fff 72%, rgba(255, 255, 255, 0)), radial-gradient(circle 2.4px at 8.5px 14px, #fff 60%, rgba(255, 255, 255, 0)),
+      radial-gradient(ellipse 2.6px 7px at calc(100% - 6.5px) 19px, #fff 68%, rgba(255, 255, 255, 0)), radial-gradient(ellipse 15px 1.8px at calc(100% - 29px) calc(100% - 4.5px), #fff 55%, rgba(255, 255, 255, 0)); }
   @media (max-width: 350px) { /* iPhoneより小さいスマホ */
     #bar { padding-left: 8px; padding-right: 8px; }
     #bar .row { gap: 6px; }
