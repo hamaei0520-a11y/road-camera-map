@@ -7,7 +7,8 @@
 <title>3D地図（試験版）</title>
 <base href="../">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" integrity="sha256-+T/hjl2XrgJTzSRmeB5fsPRFBPiVBrjXputZE8EKXwg=" crossorigin>
-<link rel="stylesheet" href="style.css?5">
+<link rel="stylesheet" href="style.css?8">
+<link rel="stylesheet" href="mizutama.css">
 <style>
   :root { --navy: #17324d; --line: #d5dce3; --green: #00662b; }
   * { box-sizing: border-box; }
@@ -17,16 +18,33 @@
   #items { position: absolute; z-index: 2; top: 10px; left: 10px; right: 58px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
   #items > * { pointer-events: auto; } /* ボタンのすき間でも、地図を動かせるようにする */
   button { font: inherit; }
-  #items button, #bar button { min-height: 36px; padding: 0 11px; border: 1.5px solid var(--navy); border-radius: 18px; background: #fff; color: var(--navy); font-weight: 700; font-size: 13px; }
-  #items button[aria-pressed=true], #bar button[aria-pressed=true] { background: var(--navy); color: #fff; }
-  /* 2D表示に戻る：入り切りのボタンとまぎれないよう、下の段に離して置く */
-  #items::after { content: ""; order: 1; flex-basis: 100%; }
-  #back { order: 2; display: flex; align-items: center; min-height: 34px; padding: 0 13px; border: 1px solid #640a20; border-radius: 17px; background: #fff; color: #640a20; font-size: 14px; font-weight: 700; line-height: 1; text-decoration: none; }
+  #items button { min-height: 36px; padding: 0 11px; border: 1.5px solid var(--navy); border-radius: 18px; background: #fff; color: var(--navy); font-weight: 700; font-size: 13px; }
+  #items button[aria-pressed=true] { background: var(--navy); color: #fff; }
   #busy { position: absolute; z-index: 2; top: 45%; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 18px; background: rgb(23 50 77 / 88%); color: #fff; font-size: 14px; font-weight: 700; white-space: nowrap; pointer-events: none; }
   #busy[hidden] { display: none; }
   #bar { padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
-  #bar .row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-  #bar .row span { margin-right: auto; font-weight: 700; }
+  /* 1行に収める：左に「2D表示に戻る」、右に「山の高さ」と3つの倍率（2Dの「道路」の「渋滞」「事故・規制」と同じ、ひとまとめの形） */
+  #bar .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; white-space: nowrap; }
+  #bar .row span { font-size: 13px; font-weight: 700; }
+  #bar .seg { flex: none; border-color: #8fa1b3; }
+  #bar .seg button { min-height: 36px; padding: 0 9px; color: var(--navy); font-size: 13px; font-weight: 700; }
+  #bar .seg button[aria-pressed=true] { color: #fff; }
+  /* 2D表示に戻る：「3D表示へ」と同じ形（mizutama.css）。下の欄は白地なので、透ける代わりに、ふちへ薄い影の色を付ける */
+  #back { margin-right: auto; min-height: 36px; padding: 0 13px; border-radius: 18px; -webkit-backdrop-filter: none; backdrop-filter: none;
+    background: radial-gradient(ellipse 54% 74% at 50% 52%, rgba(255, 255, 255, .95), rgba(255, 255, 255, .7) 58%, rgba(255, 255, 255, 0)), linear-gradient(#a9b6b4, #87958f); }
+  @media (max-width: 350px) { /* iPhoneより小さいスマホ */
+    #bar { padding-left: 8px; padding-right: 8px; }
+    #bar .row { gap: 6px; }
+    #bar .row span, #bar .seg button { font-size: 12px; }
+    #bar .seg button { padding: 0 7px; }
+    #back { padding: 0 10px; font-size: 13px; letter-spacing: 0; }
+  }
+  @media (max-width: 300px) { /* 折りたたみ式の、閉じた画面など */
+    #bar .row { gap: 4px; }
+    #bar .row span, #bar .seg button { font-size: 11px; }
+    #bar .seg button { padding: 0 5px; }
+    #back { padding: 0 8px; font-size: 12px; }
+  }
   #bar p { margin: 0; font-size: 12px; line-height: 1.4; }
   #bar p.ng { color: #b00020; font-weight: 700; }
   .maplibregl-ctrl-group button { width: 40px; height: 40px; }
@@ -40,11 +58,11 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="items"><a id="back" href="./">2D表示に戻る</a></div>
+<div id="items"></div>
 <div id="bar">
   <p id="note">読み込んでいます…</p>
   <p id="trouble" class="ng" role="status" hidden></p>
-  <div class="row"><span>山の高さ</span><button type="button" data-high="1" aria-pressed="true">実際</button><button type="button" data-high="1.5" aria-pressed="false">1.5倍</button><button type="button" data-high="2" aria-pressed="false">2倍</button></div>
+  <div class="row"><a id="back" class="mizu" href="./">2D表示に戻る</a><span id="highName">山の高さ</span><div class="seg" role="group" aria-labelledby="highName"><button type="button" data-high="1" aria-pressed="true">実際</button><button type="button" data-high="1.5" aria-pressed="false">1.5倍</button><button type="button" data-high="2" aria-pressed="false">2倍</button></div></div>
 </div>
 <div id="shade" hidden></div>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
@@ -65,11 +83,11 @@
 <script src="douro.js"></script>
 <script src="hazard.js"></script>
 <script src="chiban.js"></script>
-<script type="module" src="3d/3d.js?8"></script>
+<script type="module" src="3d/3d.js?9"></script>
 <!-- 地図をタップしたときの、写真を送る画面。地図より後に読む -->
 <script defer fetchpriority="low" src="data.js"></script>
 <script defer fetchpriority="low" src="meyasu.js"></script>
-<script defer fetchpriority="low" src="3d/shashin.js?1"></script>
+<script defer fetchpriority="low" src="3d/shashin.js?2"></script>
 <script defer fetchpriority="low" src="post.js?4"></script>
 </body>
 </html>

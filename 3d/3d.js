@@ -218,7 +218,7 @@ const note = (text) => { $('note').textContent = HOWTO + text; }; // 操作の�
 const ITEMS = { flood: '洪水・内水', dosha: '土砂災害', road: '道路防災情報', chiban: '地番図', tatemono: '建物', photo: '航空写真' };
 const on = { flood: true, dosha: true, road: true, chiban: true, tatemono: true, photo: true };
 const LAYERS = { ...HAZARD_TILES, road: ['kisei', 'kiseiEdge', 'kansui'], chiban: ['lots', 'lotNos'], tatemono: ['tatemono', 'yane'], photo: ['photo'] };
-$('back').insertAdjacentHTML('beforebegin', Object.entries(ITEMS).map(([id, name]) => `<button type="button" data-item="${id}" aria-pressed="true">${name}</button>`).join(''));
+$('items').innerHTML = Object.entries(ITEMS).map(([id, name]) => `<button type="button" data-item="${id}" aria-pressed="true">${name}</button>`).join('');
 $('back').onclick = () => {
   const { lat, lng } = map.getCenter();
   $('back').href = `./#lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&z=${Math.round(map.getZoom() + 1)}`;

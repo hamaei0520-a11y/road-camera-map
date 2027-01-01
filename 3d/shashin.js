@@ -65,7 +65,7 @@ const map = {
   on: (names, work) => { (names === 'click' ? taps : cancels).push(work); },
   // シートと上のボタンの間に、選んだ場所を出す。向きと傾きは変えない
   showAbove({ lat, lng }, least) {
-    const top = $('back').getBoundingClientRect().bottom;
+    const top = $('items').getBoundingClientRect().bottom;
     const middle = (top + Math.max(top, $('sheet').getBoundingClientRect().top)) / 2;
     const offset = [0, middle - map3d.getContainer().clientHeight / 2];
     map3d.easeTo({ center: [lng, lat], zoom: Math.max(map3d.getZoom(), least - 1), offset, duration: 400 });
