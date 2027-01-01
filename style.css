@@ -148,6 +148,7 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 .legend span { flex: 1; }
 .legend span::before { content: ""; display: block; height: 8px; background: var(--c); }
 .note { color: var(--muted); font-size: 12px; }
+#credits ~ .note > b { color: var(--ink); font-size: 13px; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 14px;
   border: 1px solid var(--navy); border-radius: 8px; background: none; color: var(--navy);
@@ -164,6 +165,8 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 @media (max-width: 374px) { #sub .slim { font-size: 12px; } } /* 小さいスマホでも1行に収める */
 #sub .slim .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
 
+/* 文の終わりの「出典」。見た目は小さいまま、押せる範囲だけを広げる */
+#sub .slim .cite { margin: -10px -12px; padding: 10px 12px; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; }
 #sub .slim label { white-space: nowrap; }
 #sub .slim label, #sub .slim output { color: #00662b; }
 /* 航空写真の透過率：つまみの左は薄いグレー、右は明るい緑（つまみの幅18pxの分をずらして、境目をつまみの中心に合わせる） */

@@ -421,7 +421,8 @@ function updateChiban() {
     chibanLayer = null;
   }
 }
-const OPEN_DATA = 'https://www.city.kawachinagano.lg.jp/soshiki/25/3461.html'; // 河内長野市オープンデータ（地番図データの提供元）
+const OPEN_DATA = 'https://www.city.kawachinagano.lg.jp/soshiki/25/3461.html'; // 河内長野市オープンデータ（地番図と、検索の施設の一部の提供元）
+const CC_BY = 'https://creativecommons.org/licenses/by/4.0/deed.ja'; // 上のデータのライセンス
 // 線と地番が出るまで拡大する。河内長野市の外を見ているときは、いちばん近い市内へ移る
 async function zoomChiban(button) {
   const layer = chibanLayer;
@@ -450,7 +451,7 @@ function chibanSub() {
   if (chibanStatus === 'loading') return row('地番図を読み込んでいます…');
   if (chibanStatus === 'error') return row('地番図を取得できませんでした。通信状況を確認してください。', '<button class="btn" type="button" data-chiban="retry">再読み込み</button>');
   if (chibanStatus === 'none') return row('地番図があるのは河内長野市だけです', '<button class="btn" type="button" data-chiban="zoom">最寄りの市内へ</button>');
-  return row('地番図は2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。');
+  return row('地番図は2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。<button class="cite" type="button" data-credits>出典</button>');
 }
 
 const state = { mode: 'road', variant: null, frames: [], index: 0, start: 0, layer: null, token: 0 };
@@ -578,6 +579,7 @@ $('sub').addEventListener('click', (e) => {
   else if ('reload' in t.dataset) reloadTraffic();
   else if (t.dataset.chiban === 'zoom') zoomChiban(t);
   else if (t.dataset.chiban === 'retry') chibanLayer?.retry();
+  else if ('credits' in t.dataset) { openInfo(); $('credits').scrollIntoView(); } // 「i」の画面の出典を開く
   else if ('hazardRetry' in t.dataset) {
     for (const layer of Object.values(hazardLayers)) if (layer.failed?.()) layer.redraw();
     renderHazardSub();
@@ -732,8 +734,8 @@ function openSheet(title, html) {
   if ($('sheet').hidden) lastFocus = document.activeElement;
   $('sheetTitle').textContent = title;
   $('sheetBody').innerHTML = html;
-  $('sheetBody').scrollTop = 0;
   $('sheet').hidden = $('shade').hidden = false;
+  $('sheetBody').scrollTop = 0; // 画面を出した後でないと、前に見ていた位置が残る
   $('sheetClose').focus({ preventScroll: true });
 }
 function closeSheet() {
@@ -884,7 +886,7 @@ const LINKS = [
   ['和歌山県 道路規制情報', 'https://wakayamaken.geocloud.jp/mp/7', '国道371号・480号の和歌山県側'],
   ['NEXCO西日本 アイハイウェイ', 'https://ihighway.jp/pcsite/', '阪和道・南阪奈道路など'],
   ['気象庁 警報・注意報（大阪府）', $('warn').href, '画面の上の欄が隠れた後に確かめるとき'],
-  ['河内長野市オープンデータ', OPEN_DATA, 'このサイトの地番図と写真の地番に使っているデータ'],
+  ['河内長野市オープンデータ', OPEN_DATA, 'このサイトの地番図、地番、場所の検索の施設に使っているデータ'],
   ['和泉市 地番参考図', IZUMI_CHIBAN, '河内長野市の利用規約と異なる利用条件が設定されており、地番図の地図表示等は当該利用条件に抵触する恐れがあるため実施していません'],
   ['重ねるハザードマップ（国土交通省・国土地理院）', 'https://disaportal.gsi.go.jp/', '洪水・土砂災害など。ため池の浸水想定はこちらで見られます'],
   ['道路防災情報Webマップ（近畿地方整備局）', 'https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html', '大雨で通行止めになる区間、冠水想定箇所'],
@@ -892,7 +894,7 @@ const LINKS = [
   ['大阪府 土砂災害の防災情報', 'https://www.osaka-dosya-portal.net/Map/Index?lang=ja', '土砂災害の危険度'],
   ['和泉市 河川カメラ', 'http://153.142.34.140/BO-SAI/camera/', '暗号化されていない（http）ページです'],
 ];
-$('btnInfo').addEventListener('click', () => {
+function openInfo() {
   openSheet('操作説明・カメラ一覧・出典等', `<section class="howto"><h3>写真を送るには</h3>
     <p>地図の印のない所をタップするか、右上の現在地のボタン（${$('btnLocate').innerHTML.trim()}）を押して、「写真を撮る」か「写真を選ぶ」をタップすると、地図等が追加された写真画像が作成されます。</p>
     <p>その後、LINEやLoGoチャットなどで送信先を指定すると、作成された画像を送付できます。</p>
@@ -903,11 +905,18 @@ $('btnInfo').addEventListener('click', () => {
     `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}<small>${esc(d)}</small></a></li>`).join('')}</ul>
     <h3>渋滞・規制の時刻</h3>
     <p class="note">「14:05 に取得」は、このサイトが情報を受け取った時刻です。道路の状況を調べた時刻ではありません。開いている間は5分ごとに更新し、30分ほど操作がないと更新を休みます。</p>
-    <h3>出典</h3>
-    <p class="note">地図、航空写真、住所：国土地理院／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／場所の検索の施設のうち、病院・薬局・介護・福祉・店舗など（2026年12月に集めて加工）：<a href="https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html" target="_blank" rel="noopener">厚生労働省「医療情報ネット」</a>、<a href="https://kouseikyoku.mhlw.go.jp/kinki/" target="_blank" rel="noopener">近畿厚生局「保険医療機関・保険薬局の一覧」</a>、<a href="https://www.mhlw.go.jp/stf/kaigo-kouhyou_opendata.html" target="_blank" rel="noopener">厚生労働省「介護サービス情報公表システム」</a>、<a href="https://www.wam.go.jp/" target="_blank" rel="noopener">WAM NET「障害福祉サービス等情報」</a>の各オープンデータ、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>（Meta、Microsoft、Foursquare、AllThePlaces）、各施設と地域ニュースの公開情報。閉店や移転で、実際と異なることがあります／地番図、写真の地番、場所の検索の河内長野市の地番、南花台中央公園の範囲：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ「地番図データ（2026年1月1日時点）」</a>を加工して作成（CC BY 4.0）。参考図のため、土地の境界や権利を示すものではありません／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
+    <h3 id="credits">出典</h3>
+    <p class="note"><b>河内長野市のオープンデータ</b><br>このサイトは、以下の著作物を改変して利用しています。<br>
+      ・「地番図データ(shapeファイル等)20260101時点」、河内長野市：地番図、写真の地番、地番の検索、南花台中央公園の範囲<br>
+      ・「観光施設一覧」「公衆トイレ一覧」「公衆無線LANアクセスポイント一覧」「避難場所・避難所一覧」「AED設置箇所一覧」「市立小中学校一覧」「放課後児童会一覧」「赤ちゃんの駅一覧」「公共施設一覧」、河内長野市：場所の検索の施設<br>
+      提供元：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ</a><br>
+      ライセンス：<a href="${CC_BY}" target="_blank" rel="noopener">クリエイティブ・コモンズ・ライセンス 表示 4.0 国際</a><br>
+      形式の変換、必要な項目の抜き出しなどの加工は、このサイトが行ったもので、河内長野市が作成したものではありません。地番図は参考図のため、土地の境界や権利を示すものではありません。</p>
+    <p class="note"><b>そのほか</b><br>地図、航空写真、住所：${GSI}／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／場所の検索の施設のうち、病院・薬局・介護・福祉・店舗など（2026年12月に集めて加工）：<a href="https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html" target="_blank" rel="noopener">厚生労働省「医療情報ネット」</a>、<a href="https://kouseikyoku.mhlw.go.jp/kinki/" target="_blank" rel="noopener">近畿厚生局「保険医療機関・保険薬局の一覧」</a>、<a href="https://www.mhlw.go.jp/stf/kaigo-kouhyou_opendata.html" target="_blank" rel="noopener">厚生労働省「介護サービス情報公表システム」</a>、<a href="https://www.wam.go.jp/" target="_blank" rel="noopener">WAM NET「障害福祉サービス等情報」</a>の各オープンデータ、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>（Meta、Microsoft、Foursquare、AllThePlaces）、各施設と地域ニュースの公開情報。閉店や移転で、実際と異なることがあります／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
     <p class="note">各機関の公開情報をまとめて表示する非公式のサイトです。機器の故障や通信の遅れで、実際と異なる場合があります。運転中は操作しないでください。</p>`);
-});
+}
+$('btnInfo').addEventListener('click', openInfo);
 
 // ---------- 現在地 ----------
 let me;
