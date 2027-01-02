@@ -12,7 +12,7 @@ const MUNI = Object.fromEntries(`27100大阪市 27102大阪市都島区 27103大
 const POST_ZOOM = 15; // 場所を選ぶときの、画面の地図の拡大率
 const LOCATE_ZOOM = 17; // 現在地へ移動するときの拡大率。すでにこれより拡大していれば、そのまま動かす
 // 送る画像に入れる2枚の地図。scale は、地名が読めるように引き伸ばす倍率
-const IMAGE_MAPS = { near: { zoom: 18, scale: 1.5 }, wide: { zoom: 16, scale: 1.45 } };
+const IMAGE_MAPS = { near: { zoom: 18, scale: 1.5 }, wide: { zoom: 16, scale: 372 / 256 } }; // scale は、256をかけて偶数になる値にする（地図がぼやけない）
 const post = { pin: null, at: null, place: null, view: null, token: 0, url: null, memo: null };
 
 // ---------- 場所の名前 ----------
@@ -325,12 +325,11 @@ async function loadPostFont(text, weights = [400, 500, 700]) {
 }
 
 // 接続が切れて地図の一部が抜けることがあるので、4回まで試す
-async function fetchTile(zoom, tx, ty) {
+async function fetchTile(zoom, tx, ty, scale) {
   for (let i = 0; ; i++) {
     try {
-      const img = await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${zoom}/${tx}/${ty}.png?post${i || ''}`, true);
-      if (typeof chizuPaint !== 'function') return img;
-      return chizuPaint(img, zoom, { lines: typeof michiSoon === 'function' ? await michiSoon(3000, zoom, tx, ty) : null }); // 等高線を薄くし、細い道を2本線にする（amechizu.js、michi.js）
+      if (typeof chizuTile === 'function') return await chizuTile({ z: zoom, x: tx, y: ty, rain: false, dense: scale }); // 等高線を薄くし、細い道を2本線にする（amechizu.js、michi.js）
+      return await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${zoom}/${tx}/${ty}.png?post${i || ''}`, true);
     } catch (e) {
       if (i >= 3) throw e;
       await wait(400 * (i + 1));
@@ -339,10 +338,10 @@ async function fetchTile(zoom, tx, ty) {
 }
 // 場所を直すたびに読み直さないように、写真の画面を閉じるまで取っておく
 const tileCache = new Map();
-function loadTile(zoom, tx, ty) {
-  const key = `${zoom}/${tx}/${ty}`;
+function loadTile(zoom, tx, ty, scale) {
+  const key = `${zoom}/${tx}/${ty}/${scale}`;
   if (!tileCache.has(key)) {
-    const job = fetchTile(zoom, tx, ty);
+    const job = fetchTile(zoom, tx, ty, scale);
     job.catch(() => tileCache.delete(key));
     tileCache.set(key, job);
   }
@@ -359,20 +358,18 @@ async function drawMiniMap(ctx, box, at, credits) {
   const jobs = [];
   for (let tx = Math.floor(left / 256); tx * 256 < left + w / scale; tx++) {
     for (let ty = Math.floor(top / 256); ty * 256 < top + h / scale; ty++) {
-      jobs.push(loadTile(zoom, tx, ty).then((img) => ({ img, tx, ty })));
+      jobs.push(loadTile(zoom, tx, ty, scale).then((img) => ({ img, tx, ty })));
     }
   }
   const timeout = new Promise((resolve) => { setTimeout(resolve, 8000, 'timeout'); });
   const tiles = (await Promise.all(jobs.map((j) => Promise.race([j.catch(() => null), timeout])))).filter((t) => t?.img);
-  // 細い道が、画像の継ぎ目でもつながるように描き直す
-  for (const { img, tx, ty } of tiles) if (img.chizu) chizuShow(img, img.chizu, zoom, false, 2, (dx, dy) => tiles.find((t) => t.tx === tx + dx && t.ty === ty + dy)?.img.chizu, img.michi);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
   ctx.fillStyle = '#e8ecef';
   ctx.fillRect(x, y, w, h);
-  for (const { img, tx, ty } of tiles) ctx.drawImage(img, x + (tx * 256 - left) * scale, y + (ty * 256 - top) * scale, size + 1, size + 1);
+  for (const { img, tx, ty } of tiles) ctx.drawImage(img, Math.round(x - left * scale) + tx * size, Math.round(y - top * scale) + ty * size, size, size); // 点の位置を合わせて、ぼやけないようにする
   if (!tiles.length) {
     ctx.fillStyle = '#5a6877';
     ctx.font = postFont(500, 36);

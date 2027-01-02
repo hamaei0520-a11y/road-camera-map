@@ -37,7 +37,7 @@ map.createPane('chiban').style.cssText = 'z-index: 355; pointer-events: none;';
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
 const PALE = { maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false }; // 指で動かしている間も、次の画像を読む
-const bases = typeof chizuPaint === 'function' ? { // 等高線を薄くした地図と、雨雲の画面の地図（amechizu.js）
+const bases = typeof ChizuLayer === 'function' ? { // 等高線を薄くした地図と、雨雲の画面の地図（amechizu.js）
   pale: new ChizuLayer({ ...PALE, rain: false, attribution: `${GSI}（加工）` }),
   ame: new ChizuLayer({ ...PALE, rain: true, attribution: `${GSI}（加工）` }),
 } : { pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { ...PALE, attribution: GSI }) };

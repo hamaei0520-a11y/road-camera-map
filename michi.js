@@ -175,5 +175,3 @@ async function michiFor(zoom, x, y) {
   return lines.map(({ kind, pts }) => ({ kind, pts: pts.map(at) }))
     .filter(({ pts }) => [0, 1].every((c) => pts.some((p) => p[c] > -20) && pts.some((p) => p[c] < 276)));
 }
-// 待つのは ms ミリ秒まで。間に合わなければ null
-const michiSoon = (ms, ...at) => Promise.race([michiFor(...at), new Promise((ok) => { setTimeout(ok, ms, null); })]);
