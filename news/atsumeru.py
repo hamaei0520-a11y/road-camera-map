@@ -1,6 +1,9 @@
 """地域ニュース（開店・閉店・催し・セール）を集めて、地図用の一覧（news.json）を作る。
 毎日、GitHubの自動実行（.github/workflows/news.yml）が動かす。手元で動かしてもよい。
 
+載せる期間：開店は開店の日から30日。閉店・休業・催し・セールは、終わる日（閉店の日、休業の最終日など）まで。
+　日付は、見出しと記事の本文から読み取る。読み取れないものは、記事の日から短い間だけ載せる
+
 使い方： python -I news/atsumeru.py [--list]
   --list を付けると、集めたものと、載せなかったものの一覧を出す（公開される自動実行の記録に記事の見出しを残さないため、ふだんは件数だけ）
 情報源：号外NET（和泉市版、富田林市・河内長野市版）の新着配信と記事ページ、河内長野市・和泉市の催しの一覧。
@@ -23,9 +26,9 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 NOW = datetime.datetime.now(JST)
 TODAY = NOW.date()
 PAGES = 4        # 新着配信を何ページ分読むか（1ページ10件）
-KEEP_SHOP = 45   # 開店・閉店などを、記事の日か開店・閉店の日の遅いほうから何日載せるか
-KEEP_OPEN = 30   # 終わりの日が分からない催しを、始まりの日から何日載せるか
-KEEP_NODATE = 14 # 日付が読み取れない催しを、記事の日から何日載せるか
+KEEP_OPEN = 30   # 開店の情報を、開店の日から何日載せるか。終わりの日が分からない催し・休業も、始まりの日からこの日数だけ載せる
+KEEP_NODATE = 14 # 日付が読み取れない閉店・休業・催し・セールを、記事の日から何日載せるか
+READER = 1       # 記事の本文から日付を読む決まりの番号。読み方（body_days など）を直したら1つ上げる（控えを使わずに読み直す）
 LONG = 100       # 市の催しのうち、これより長く続くもの（年間の講座など）は載せない（日）
 WAIT = 0.7       # 同じサイトを続けて読むときの間（秒）
 CITY = {'河内長野市': '27216', '和泉市': '27219', '富田林市': '27214'}
@@ -35,6 +38,7 @@ cache.setdefault('page', {}); cache.setdefault('gsi', {})
 log = []
 used = set()      # 今回使った控え。使わなかったものは、最後に捨てる
 unsure = set()    # 住所検索につながらず、場所を決められなかった記事
+in_feed = set()   # いま新着配信に載っている記事
 
 lock = threading.Lock()
 def save_cache():
@@ -227,18 +231,102 @@ def dates_in(title, published):
     if re.match(r'\s*(から|に始ま|より)', after): return first, None
     return first, first
 
-def shop_day(title, published, kind):
-    """開店・閉店の日。日付のすぐ後ろに「オープン」「閉店」と書いてあるときだけ使う（同じ見出しの、別の店の日付を拾わないため）"""
-    word = 'オープン|開店' if kind == 'open' else '閉店|営業終了|休業'
-    for m in re.finditer(r'(?:\d{4}年)?(?:\d{1,2}月\d{1,2}日|(?<![\d/])\d{1,2}/\d{1,2}(?![\d/]))([^。、]{0,14}?)(?:' + word + ')', norm(title)):
+def open_day(title, published):
+    """見出しにある開店の日。日付のすぐ後ろに「オープン」と書いてあるときだけ使う（同じ見出しの、別の店の日付を拾わないため）"""
+    for m in re.finditer(r'(?:\d{4}年)?(?:\d{1,2}月\d{1,2}日|(?<![\d/])\d{1,2}/\d{1,2}(?![\d/]))([^。、]{0,14}?)(?:オープン|開店)', norm(title)):
         if not re.search('も|プレ|リニューアル', m[1]): return dates_in(m[0], published)[0] or dates_in(m[0], published)[1]
     return None
+
+# ---------- 記事の本文の日付 ----------
+# 本文は日付を読むためだけに使い、どこにも残さない（控えに残すのは、読み取った日付だけ）
+OPEN = 'オープン|OPEN|開店|開業|誕生|開設'
+REST = '休業|休止|休館|休診|休園'
+NOT = '(?!セール|[をが]発表|のお知らせ)' # 「閉店セール」「閉店を発表」の日付は、閉店の日ではない
+END = '閉店|閉館|閉園|営業を?終了|営業終了'
+def body_of(page):
+    """記事の本文を、文ごとに分けて返す。関連記事の紹介、写真の説明、店舗情報の欄は除く"""
+    m = re.search(r'(?s)class="singleBox01"[^>]*>(.*?)(?:<!-- 店舗情報 -->|class="shop-info|<iframe[^>]*google|$)', page)
+    if not m: return []
+    s = re.sub(r'(?s)<(script|style)\b.*?</\1>|<div class="blog-card">.*?</div>\s*</div>\s*</div>|<p [^>]*wp-caption-text.*?</p>', '', m[1])
+    s = norm(html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'</(?:p|h\d|li|div|t[dr])>|<br\s*/?>', '\n', s))))
+    return [x.strip() for x in re.split(r'(?<=。)|\n', s) if x.strip()]
+
+def last_day(y, m): return (datetime.date(y, m, 1) + datetime.timedelta(32)).replace(day=1) - datetime.timedelta(1)
+
+def mark_days(s, published):
+    """文の中の日付を「◆」に置きかえ、(置きかえた文, 日付の一覧) を返す。「20日から22日まで」の22日のように、月のない日付は前の日付から補う"""
+    s = re.sub(r'\((?:[月火水木金土日](?:曜日?)?)?・?(?:祝日?|休)?\)', '', s).replace('〜', '~').replace('～', '~').replace('◆', '')
+    days = []
+    def one(m):
+        era, year, mo, d = m[2], m[1], m[3] or m[5], m[4] or m[6] or m[7]
+        try:
+            if m[7]: # 日だけ
+                if not days: return m[0]
+                day = days[-1].replace(day=int(d))
+                if day < days[-1]: day = (days[-1].replace(day=1) + datetime.timedelta(32)).replace(day=int(d))
+            elif year or era in ('昨年', '今年', '来年'):
+                day = datetime.date(int(year) if year else published.year + {'昨年': -1, '今年': 0, '来年': 1}[era], int(mo), int(d))
+            else: # 年のない日付は、記事の日に近い年とみる（先の日付が多いので、少し先寄りに）
+                day = min((datetime.date(published.year + k, int(mo), int(d)) for k in (-1, 0, 1)), key=lambda x: abs((x - published).days - 60))
+        except ValueError: return m[0]
+        days.append(day)
+        return '◆'
+    return re.sub(r'(?:(\d{4})年|(昨年|今年|来年|翌年)の?)?\s*(?:(\d{1,2})月(\d{1,2})日|(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/]))|(?<![\d月/.,])(\d{1,2})日(?!間|連続|目|前|後|以内|ほど|程)', one, s), days
+
+def rough_days(s, word, published):
+    """「10月末で閉店」「1月下旬オープン」のような、おおよその日付。記事の日から大きく離れたもの（別の店の昔の話）は使わない"""
+    for m in re.finditer(r'(\d{1,2})月(上旬|中旬|下旬|末)?(?:(?!\d+月)[^。◆]){0,20}?(?:' + word + ')', s):
+        if not 1 <= int(m[1]) <= 12: continue
+        y = min((published.year + k for k in (-1, 0, 1)), key=lambda y: abs((datetime.date(y, int(m[1]), 15) - published).days - 60))
+        day = datetime.date(y, int(m[1]), {'上旬': 10, '中旬': 20}.get(m[2], last_day(y, int(m[1])).day))
+        if day >= published - datetime.timedelta(31): yield day
+
+def body_days(kind, label, lines, published):
+    """本文から (始まりの日, 終わりの日, おおよその日) を読み取る。読み取れないものは None
+    開店：開店の日（店がいくつもあるときは、いちばん遅い日）。閉店：最後の営業日（同じく、いちばん遅い日）。休業：休みの始まりと終わり"""
+    marked = [mark_days(s, published) for s in lines]
+    def hits(pattern): # パターンに合う部分の中にある日付を、一覧で返す
+        for s, days in marked:
+            for m in re.finditer(pattern, s):
+                i = s[:m.start()].count('◆')
+                yield m, days[i:i + m[0].count('◆')]
+    rough = lambda word: max((d for s, _ in marked for d in rough_days(s, word, published)), default=None)
+    if kind == 'open':
+        found, pre = [], []
+        for m, days in hits(rf'◆([^。◆]{{0,70}}?)(?:{OPEN})(?!記念|セール|特典|キャンペーン|ラッシュ|時間)'):
+            if re.search('まで|閉店|跡地に?あった', m[1]): continue
+            (pre if re.search('プレ$', m[1]) or (label == '開店' and m[1].endswith('リニューアル')) else found).append(days[0])
+        day = max(found or pre, default=None)
+        return day, day, None if day else rough(OPEN)
+    if kind == 'close' and label == '閉店':
+        ends = [d[0] for _, d in hits(rf'◆[^。◆]{{0,40}}?(?:{END}){NOT}|◆をもって[^。◆]{{0,30}}?終了|◆[^。◆]{{0,12}}?(?:最終営業日|最後の営業)') if not re.search('から|まで', _[0])]
+        ends += [d[-1] for _, d in hits(r'(?:最終営業日|営業最終日|閉店日)[^。◆]{0,12}◆')]
+        day = max(ends, default=None)
+        return day, day, None if day else rough(END)
+    if kind == 'close':
+        span = [(d[0], d[1]) for _, d in hits(rf'◆(?:から|~|-)◆(?:まで)?[^。◆]{{0,40}}?(?:{REST})|(?:{REST})[^。◆]{{0,15}}◆(?:から|~|-)◆')]
+        start = [a for a, _ in span] + [d[0] for _, d in hits(rf'◆(?:から|より)[^。◆]{{0,40}}?(?:{REST})')]
+        end = [b for _, b in span] + [d[0] for _, d in hits(rf'◆まで[^。◆]{{0,25}}?(?:{REST})|(?:{REST})[^。◆]{{0,15}}◆まで')]
+        last = [d[0] for _, d in hits(rf'◆(?:の営業)?(?:をもって|をもちまして|で|を最後に)[^。◆]{{0,30}}?(?:{REST}){NOT}')]
+        if not end: end = [d[0] - datetime.timedelta(1) for _, d in hits(r'◆(?:から|に|より)[^。◆]{0,12}?再開')] # 再開の前の日まで
+        if end: return min((a for a in start if a <= max(end)), default=None), max(end), None
+        if last: return max(last), max(last), None
+        return min(start, default=None), None, None if start else rough(REST)
+    # 催し・セール：期間が書いてある文を先に探し、なければ、1日だけの日付を使う。申し込みの期間などは除く
+    marked = [(s, d) for s, d in marked if not re.search('応募|申し?込|予約|募集|締切|締め切り|受付|昨年|前回', s)]
+    spans = [(m[0], days) for m, days in hits(r'◆(?:(?:から|まで|[~・、と\-]){1,3}◆)+|◆まで') if days[0] <= days[-1]]
+    for _, days in sorted(spans, key=lambda x: not re.search('から|まで|~', x[0])): # 「◆から◆まで」を、「◆・◆」より先に使う
+        return (days[0] if len(days) > 1 else None), days[-1], None
+    for m, days in hits(r'◆[^。◆]*?(?:開催|開かれ|行われ|行い|登場|スタート|始ま|実施|オープン)'):
+        return days[0], None if re.match('◆(?:から|より)', m[0]) else days[0], None
+    return None, None, None
 
 # ---------- 号外NET ----------
 def kind_of(title, tags):
     t = norm(title) + ' ' + ' '.join(tags[1:])
     if tags[0] == '開店/閉店':
-        if re.search('休業|休止|休館', t): return 'close', '休業'
+        rest = re.search('休業|休止|休館', t)
+        if rest: return 'close', rest[0]
         if re.search('改装|リニューアル', t): return 'open', '改装'
         o, c = re.search('オープン|OPEN|開店|誕生', t), re.search('閉店|営業終了', t)
         if c and not (o and o.start() < c.start()): return 'close', '閉店'
@@ -255,24 +343,34 @@ def goguy(host, label):
             title, url = it.findtext('title'), it.findtext('link')
             tags = [c.text or '' for c in it.findall('category')] or ['']
             pub = datetime.datetime.strptime(it.findtext('pubDate'), '%a, %d %b %Y %H:%M:%S %z').astimezone(JST).date()
+            in_feed.add(url)
             kind = kind_of(title, tags)
             if not kind: continue
             if 'まとめ' in title or re.search('振り返|ランキング', title): log.append(('まとめ記事', title)); continue
             start, end = dates_in(title, pub)
-            if kind[0] in ('open', 'close'): start = end = shop_day(title, pub, kind[0])
-            if until(dict(kind=kind[0], start=start, end=end, pub=pub)) < TODAY: continue # 終わったものは、記事を開かない
+            if kind[0] == 'open': start = end = open_day(title, pub)
+            if kind[0] == 'close': start = end = None # 閉店・休業は、見出しと本文を合わせて読む
+            if end and until(dict(kind=kind[0], start=start, end=end, pub=pub)) < TODAY: continue # 終わったものは、記事を開かない
             used.add(url)
-            if url not in cache['page']:
+            if cache['page'].get(url, {}).get('reader') != READER:
                 d = get(url)
+                lines = body_of(d)
+                head = [norm(title)] if kind[0] == 'close' else []
+                if not lines: log.append(('本文が読めない', title))
+                days = [x and x.isoformat() for x in body_days(*kind, head + lines, pub)]
                 info = {k: text_of(v) for k, v in re.findall(r'(?s)<dt>\s*(\S+?)\s*</dt>\s*<dd>(.*?)</dd>', d)}
                 name = re.search(r'(?s)class="shop-info-name"[^>]*>(.*?)</div>', d)
                 q = re.search(r'google\.com/maps/embed/v1/place\?[^"]*?q=([^"&]+)', html.unescape(d))
                 cache['page'][url] = {'name': text_of(name[1]) if name else '', 'address': info.get('住所', ''),
                                       'q': urllib.parse.unquote_plus(q[1]) if q else '',
-                                      'hours': info.get('営業時間', ''), 'closed': info.get('定休日', ''), 'station': info.get('最寄り駅', '')}
+                                      'hours': info.get('営業時間', ''), 'closed': info.get('定休日', ''), 'station': info.get('最寄り駅', ''),
+                                      'days': days, 'reader': READER}
                 save_cache()
                 time.sleep(WAIT)
             page_info = cache['page'][url]
+            b_start, b_end, about = (x and datetime.date.fromisoformat(x) for x in page_info['days'])
+            if not end and (b_end or not start): start, end = b_start or start, b_end
+            if until(dict(kind=kind[0], start=start, end=end, about=about, pub=pub)) < TODAY: continue
             quoted = [x for x in re.findall(r'「([^「」]{2,40})」', norm(title))]
             place = page_info['name'] or norm(page_info['q']).split(',')[0]
             if (split_address(place) or [0, 0, 0])[2]: place = ''  # 施設名でなく、番地が入っていた
@@ -298,7 +396,7 @@ def goguy(host, label):
             if not name: log.append(('名前が不明', title)); continue
             if not spot: log.append((f'場所が不明（{address or "住所なし"}）', title)); continue
             items.append(dict(kind=kind[0], label=kind[1], name=norm(name), place=norm(place), address=re.sub(r'^大阪府', '', norm(address)) if split_address(address) else '',
-                              lat=spot[0], lng=spot[1], how=spot[2], start=start, end=end, pub=pub, src=label, url=url, title=title,
+                              lat=spot[0], lng=spot[1], how=spot[2], start=start, end=end, about=about, pub=pub, src=label, url=url, title=title,
                               hours=short(page_info.get('hours')), closed=short(page_info.get('closed'))))
     return items
 
@@ -366,10 +464,11 @@ JOBS = {'号外NET 和泉市': lambda: goguy('izumi.goguynet.jp', '号外NET 和
         '号外NET 富田林市・河内長野市': lambda: goguy('tondabayashi-kawachinagano.goguynet.jp', '号外NET 富田林市・河内長野市'),
         '和泉市': izumi, '河内長野市': kawachinagano}
 def until(x):
-    if x['kind'] in ('open', 'close'): return max(filter(None, (x['pub'], x['start'], x['end']))) + datetime.timedelta(KEEP_SHOP)
-    if x['end']: return x['end']
+    """いつまで載せるか（この日までは載せ、次の日から載せない）"""
+    if x['kind'] == 'open': return (x['start'] or x.get('about') or x['pub']) + datetime.timedelta(KEEP_OPEN)
+    if x['end']: return x['end'] # 閉店・休業・催し・セールは、終わる日まで
     if x['start']: return x['start'] + datetime.timedelta(KEEP_OPEN)
-    return x['pub'] + datetime.timedelta(KEEP_NODATE)
+    return x.get('about') or x['pub'] + datetime.timedelta(KEEP_NODATE)
 
 def main():
     every, failed = [], []
@@ -378,9 +477,9 @@ def main():
             try: every += job.result()
             except Exception as e: failed.append(name); print('読めなかった情報源：', name, repr(e))
     if len(failed) == len(JOBS): sys.exit('どの情報源も読めなかったので、前の一覧をそのまま残します')
-    # 読めなかった情報源と、場所を調べられなかった記事は、前の内容を残す
+    # 読めなかった情報源と、場所を調べられなかった記事は、前の内容を残す。古くなって新着配信から外れた記事も、終わる日までは残す
     old = json.loads(OUT.read_text('utf-8'))['items'] if OUT.exists() else []
-    keep = [x for x in old if x['until'] >= TODAY.isoformat() and (x['src'].startswith(tuple(failed)) or x['url'] in unsure)]
+    keep = [x for x in old if x['until'] >= TODAY.isoformat() and (x['src'].startswith(tuple(failed)) or x['url'] in unsure or (x['src'].startswith('号外NET') and x['url'] not in in_feed))]
     if not failed: # 使わなくなった控えを捨てる
         for part in cache.values():
             for k in [k for k in part if k not in used]: del part[k]
@@ -389,7 +488,7 @@ def main():
     for x in every: # 同じ場所の同じ催しは、先に読んだほう（号外NET）だけにする
         twin = lambda o: metres((o['lat'], o['lng']), (x['lat'], x['lng'])) < 300 and o['src'] != x['src'] and (plain(o['name']) in plain(x['name']) or plain(x['name']) in plain(o['name']))
         again = lambda o: o['url'] == x['url'] and o['start'] <= x['start'] <= (o['end'] or o['start']) if o['start'] and x['start'] else False
-        if until(x) >= TODAY and not any(twin(o) or again(o) for o in live): live.append(x)
+        if until(x) >= TODAY and not any(twin(o) for o in live + keep) and not any(again(o) for o in live): live.append(x)
     iso = lambda d: d.isoformat() if d else None
     items = [{k: v for k, v in dict(id=x['url'].rstrip('/').split('//')[1], kind=x['kind'], label=x['label'], name=x['name'], place=x['place'], address=x['address'],
               lat=round(x['lat'], 5), lng=round(x['lng'], 5), start=iso(x['start']), end=iso(x['end']), pub=iso(x['pub']), until=iso(until(x)), hours=x.get('hours'), closed=x.get('closed'), rough=x['how'].startswith('おおよそ'), src=x['src'], url=x['url']).items() if v}
