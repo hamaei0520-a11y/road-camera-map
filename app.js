@@ -107,7 +107,9 @@ function loadGoogle() {
 // ---------- TomTomの渋滞・事故・規制（APIキーがあるときだけ） ----------
 const trafficOn = store.get('traffic', { flow: true, incident: true });
 const trafficLayers = {};
-let trafficNote = '';
+// キーは公開サイトからしか使えない。手元の確認用画面で問い合わせると、断られた分がTomTomの使用量の画面にエラーとして残るため、問い合わせない
+let trafficNote = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+  ? '手元の確認用画面では、渋滞・事故・規制を読み込みません。公開サイトで確かめてください。' : '';
 let trafficStatus = 0;
 
 function showIncident(kinds, p, maybe) {
