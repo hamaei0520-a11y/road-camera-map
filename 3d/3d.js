@@ -46,12 +46,16 @@ addProtocol('hazard', watch('ハザード情報', async (url, signal) => (await 
 addProtocol('photo', watch('地図の画像', async (url, signal) => (await read(url, signal)) ?? clearTile.slice(0)));
 // 平面の地図は、等高線を薄くする（amechizu.js）
 addProtocol('chizu', watch('地図の画像', async (url, signal) => {
-  const buf = await read(url, signal);
-  if (!buf) return clearTile.slice(0);
-  if (typeof chizuPaint !== 'function') return buf;
-  const [zoom, x, y] = url.split('/').slice(-3).map((v) => parseInt(v, 10));
-  const lines = typeof michiSoon === 'function' ? await michiSoon(3000, zoom, x, y) : null;
-  return pngOf(chizuPaint(await createImageBitmap(new Blob([buf])), zoom, { lines }));
+  if (typeof chizuTile !== 'function') return (await read(url, signal)) ?? clearTile.slice(0);
+  const [z, x, y] = url.split('/').slice(-3).map((v) => parseInt(v, 10));
+  const work = chizuTile({ z, x, y, rain: false, dense: 2 });
+  signal.addEventListener('abort', work.stop);
+  const image = await work.catch((e) => { if (/404/.test(e.message)) return null; throw e; }); // 404は、その場所に画像がない
+  if (!image) return clearTile.slice(0);
+  const c = canvasOf(image.width);
+  c.getContext('2d').drawImage(image, 0, 0);
+  image.close?.();
+  return pngOf(c);
 }));
 // 標高タイルを、地図の部品が読める書き方に直す。海などの「値なし」は0mにする
 addProtocol('dem', watch('標高', async (url, signal) => {
