@@ -36,19 +36,11 @@ map.createPane('douro').style.zIndex = 352;
 map.createPane('chiban').style.cssText = 'z-index: 355; pointer-events: none;';
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
-const bases = {
-  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false, crossOrigin: 'anonymous', attribution: GSI }) // 指で動かしている間も、次の画像を読む
-    // crossOrigin は、雨雲の画面の地図（amechizu.js）と画像の控えを共用するため。読めないときは、付けずに1回だけ読み直す
-    .on('tileerror', ({ tile }) => {
-      if (!tile.crossOrigin) return;
-      const { src } = tile;
-      tile.removeAttribute('crossorigin');
-      tile.src = src;
-    }),
-};
-if (typeof AmeChizuLayer === 'function') { // 雨雲の画面の地図（amechizu.js）
-  bases.ame = new AmeChizuLayer({ maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false, attribution: `${GSI}（加工）` });
-}
+const PALE = { maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false }; // 指で動かしている間も、次の画像を読む
+const bases = typeof chizuPaint === 'function' ? { // 等高線を薄くした地図と、雨雲の画面の地図（amechizu.js）
+  pale: new ChizuLayer({ ...PALE, paint: chizuUsual, attribution: `${GSI}（加工）` }),
+  ame: new ChizuLayer({ ...PALE, paint: chizuRain, attribution: `${GSI}（加工）` }),
+} : { pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { ...PALE, attribution: GSI }) };
 let currentBase = null;
 let googleReady = false;
 
@@ -1002,7 +994,7 @@ function openInfo() {
       提供元：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ</a><br>
       ライセンス：<a href="${CC_BY}" target="_blank" rel="noopener">クリエイティブ・コモンズ・ライセンス 表示 4.0 国際</a><br>
       形式の変換、必要な項目の抜き出しなどの加工は、このサイトが行ったもので、河内長野市が作成したものではありません。地番図は参考図のため、土地の境界や権利を示すものではありません。</p>
-    <p class="note"><b>そのほか</b><br>地図、航空写真、住所：${GSI}（雨雲の画面の地図は、地理院タイルの色を加工）／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／場所の検索の施設のうち、病院・薬局・介護・福祉・店舗など（2026年12月に集めて加工）：<a href="https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html" target="_blank" rel="noopener">厚生労働省「医療情報ネット」</a>、<a href="https://kouseikyoku.mhlw.go.jp/kinki/" target="_blank" rel="noopener">近畿厚生局「保険医療機関・保険薬局の一覧」</a>、<a href="https://www.mhlw.go.jp/stf/kaigo-kouhyou_opendata.html" target="_blank" rel="noopener">厚生労働省「介護サービス情報公表システム」</a>、<a href="https://www.wam.go.jp/" target="_blank" rel="noopener">WAM NET「障害福祉サービス等情報」</a>の各オープンデータ、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>（Meta、Microsoft、Foursquare、AllThePlaces）、各施設と地域ニュースの公開情報。閉店や移転で、実際と異なることがあります／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
+    <p class="note"><b>そのほか</b><br>地図、航空写真、住所：${GSI}（地図は、地理院タイルの等高線を薄くするなどの加工をしています）／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／場所の検索の施設のうち、病院・薬局・介護・福祉・店舗など（2026年12月に集めて加工）：<a href="https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html" target="_blank" rel="noopener">厚生労働省「医療情報ネット」</a>、<a href="https://kouseikyoku.mhlw.go.jp/kinki/" target="_blank" rel="noopener">近畿厚生局「保険医療機関・保険薬局の一覧」</a>、<a href="https://www.mhlw.go.jp/stf/kaigo-kouhyou_opendata.html" target="_blank" rel="noopener">厚生労働省「介護サービス情報公表システム」</a>、<a href="https://www.wam.go.jp/" target="_blank" rel="noopener">WAM NET「障害福祉サービス等情報」</a>の各オープンデータ、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>（Meta、Microsoft、Foursquare、AllThePlaces）、各施設と地域ニュースの公開情報。閉店や移転で、実際と異なることがあります／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
     <p class="note">各機関の公開情報をまとめて表示する非公式のサイトです。機器の故障や通信の遅れで、実際と異なる場合があります。運転中は操作しないでください。</p>`);
 }

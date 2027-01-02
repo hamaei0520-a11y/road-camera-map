@@ -328,7 +328,8 @@ async function loadPostFont(text, weights = [400, 500, 700]) {
 async function fetchTile(zoom, tx, ty) {
   for (let i = 0; ; i++) {
     try {
-      return await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${zoom}/${tx}/${ty}.png?post${i || ''}`, true);
+      const img = await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${zoom}/${tx}/${ty}.png?post${i || ''}`, true);
+      return typeof chizuPaint === 'function' ? chizuPaint(img, zoom, chizuUsual) : img; // 等高線を薄くする（amechizu.js）
     } catch (e) {
       if (i >= 3) throw e;
       await wait(400 * (i + 1));
@@ -549,7 +550,7 @@ async function buildImage(shot, place, at, memo) {
   else ctx.fillRect(pw, nearH, W - pw, GAP);
   const drawn = await Promise.all([
     miniMapOf(shot, maps[0], at, []),
-    miniMapOf(shot, maps[1], at, ['地図：国土地理院', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市ｵｰﾌﾟﾝﾃﾞｰﾀ「地番図ﾃﾞｰﾀ」を参照'] : [])]),
+    miniMapOf(shot, maps[1], at, ['地図：国土地理院（加工）', ...(place.kyokai ? ['町名：国勢調査の境界データ（e-Stat、CODH）を加工'] : []), ...(place.banchi ? ['番：街区レベル位置参照情報 国土交通省'] : []), ...(place.chiban ? ['地番：河内長野市ｵｰﾌﾟﾝﾃﾞｰﾀ「地番図ﾃﾞｰﾀ」を参照'] : [])]),
   ]);
   drawn.forEach((c, i) => ctx.drawImage(c, maps[i].x, maps[i].y));
 

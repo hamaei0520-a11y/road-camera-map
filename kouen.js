@@ -8,8 +8,9 @@ const KOUEN = [
 if (typeof L !== 'undefined' && typeof map !== 'undefined' && map.createPane) {
   map.createPane('kouen').style.cssText = 'z-index: 205; pointer-events: none;'; // 下の地図のすぐ上。航空写真を重ねると、地図の文字と同じように隠れる
   const names = L.layerGroup(KOUEN.map(([name, lat, lng]) => L.marker([lat, lng], { pane: 'kouen', interactive: false, keyboard: false, icon: L.divIcon({ className: 'kouen', iconSize: [0, 0], html: `<span>${name}</span>` }) })));
-  const showNames = () => { if (map.getZoom() >= 18 && map.hasLayer(bases.pale)) names.addTo(map); else names.remove(); }; // 18は、下の地図に学校などの名前が出る拡大率
+  const maps = { pale: bases.pale, ...(bases.ame && { ame: bases.ame }) }; // 国土地理院の地図（雨雲の画面は別の層）
+  const showNames = () => { if (map.getZoom() >= 18 && Object.values(maps).some((m) => map.hasLayer(m))) names.addTo(map); else names.remove(); }; // 18は、下の地図に学校などの名前が出る拡大率
   map.on('zoomend', showNames);
-  bases.pale.on('add remove', showNames);
+  for (const m of Object.values(maps)) m.on('add remove', showNames);
   showNames();
 }
