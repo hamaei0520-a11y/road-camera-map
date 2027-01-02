@@ -50,7 +50,7 @@ addProtocol('chizu', watch('地図の画像', async (url, signal) => {
   if (!buf) return clearTile.slice(0);
   if (typeof chizuPaint !== 'function') return buf;
   const zoom = Number(url.split('/').at(-3));
-  return pngOf(chizuPaint(await createImageBitmap(new Blob([buf])), zoom, chizuUsual));
+  return pngOf(chizuPaint(await createImageBitmap(new Blob([buf])), zoom));
 }));
 // 標高タイルを、地図の部品が読める書き方に直す。海などの「値なし」は0mにする
 addProtocol('dem', watch('標高', async (url, signal) => {
