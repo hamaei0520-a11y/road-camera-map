@@ -37,8 +37,18 @@ map.createPane('chiban').style.cssText = 'z-index: 355; pointer-events: none;';
 
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
 const bases = {
-  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false, attribution: GSI }), // 指で動かしている間も、次の画像を読む
+  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false, crossOrigin: 'anonymous', attribution: GSI }) // 指で動かしている間も、次の画像を読む
+    // crossOrigin は、雨雲の画面の地図（amechizu.js）と画像の控えを共用するため。読めないときは、付けずに1回だけ読み直す
+    .on('tileerror', ({ tile }) => {
+      if (!tile.crossOrigin) return;
+      const { src } = tile;
+      tile.removeAttribute('crossorigin');
+      tile.src = src;
+    }),
 };
+if (typeof AmeChizuLayer === 'function') { // 雨雲の画面の地図（amechizu.js）
+  bases.ame = new AmeChizuLayer({ maxZoom: 20, maxNativeZoom: 18, updateWhenIdle: false, attribution: `${GSI}（加工）` });
+}
 let currentBase = null;
 let googleReady = false;
 
@@ -220,7 +230,7 @@ const MODES = {
   road: { label: '道路', base: () => (googleReady ? 'google' : 'pale') },
 
   rain: {
-    label: '雨雲', base: () => 'pale', legend: () => RAIN_LEGEND, unit: '1時間あたりの雨の強さ',
+    label: '雨雲', base: () => (bases.ame ? 'ame' : 'pale'), play: true, legend: () => RAIN_LEGEND, unit: '1時間あたりの雨の強さ',
     variants: [{ id: 'hrpns', label: '雨雲' }],
     async frames() {
       const [now, next] = await Promise.all([1, 2].map((n) => getJson(`${JMA}jmatile/data/nowc/targetTimes_N${n}.json`)));
@@ -454,7 +464,7 @@ function chibanSub() {
   return row('地番図は2026年1月1日時点の参考図です。土地の境界や権利を示すものではありません。<button class="cite" type="button" data-credits>出典</button>');
 }
 
-const state = { mode: 'road', variant: null, frames: [], index: 0, start: 0, layer: null, token: 0 };
+const state = { mode: 'road', variant: null, frames: [], index: 0, start: 0, layer: null, token: 0, loaded: 0 };
 
 function renderModes() {
   $('modes').innerHTML = Object.entries(MODES)
@@ -470,8 +480,9 @@ async function selectMode(id, variant, toLatest = false) {
   const mode = MODES[id];
   const token = ++state.token;
   const keepTime = !toLatest && id === state.mode && variant && state.frames[state.index]?.label;
+  stopPlay();
   state.mode = id;
-  $('bottom').dataset.mode = id; // 下の欄の背景を変える（style.css）
+  $('bottom').dataset.mode = $('map').dataset.mode = id; // 下の欄の背景と、雨雲のときの地図の色を変える（style.css）
   state.variant = variant || mode.variants?.[0].id || null;
   renderModes();
   setBase(mode.base());
@@ -492,6 +503,7 @@ async function selectMode(id, variant, toLatest = false) {
     if (!list.length) throw new Error('データなし');
     state.frames = list;
     state.start = start;
+    state.loaded = Date.now();
     const same = keepTime ? list.findIndex((f) => f.label === keepTime) : -1;
     state.index = same >= 0 ? same : start;
     renderSub();
@@ -504,6 +516,13 @@ async function selectMode(id, variant, toLatest = false) {
   }
 }
 
+// 前後の時刻へ動かすボタンと、再生・停止のボタンのマーク（再生と見分けられるよう、気象庁のページと同じ形にする）
+const STEP_ICONS = {
+  prev: '<svg viewBox="0 0 24 24"><path d="M5 5h3v14H5zM19.5 5v14L9 12z"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M16 5h3v14h-3zM4.5 5v14L15 12z"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>',
+};
 function renderSub() {
   const mode = MODES[state.mode];
   if (state.mode === 'road') {
@@ -528,9 +547,10 @@ function renderSub() {
     ? `<div class="seg">${mode.variants.map((v) => `<button type="button" data-variant="${esc(v.id)}" aria-pressed="${v.id === state.variant}">${esc(v.label)}</button>`).join('')}</div>` : '';
   $('sub').innerHTML = `
     <div class="row">${seg || `<span class="note">${esc(mode.unit)}</span>`}<span class="when" id="when"></span></div>
-    <div class="row"><button class="step" type="button" data-step="-1" aria-label="前の時刻">◀</button>
+    <div class="row"><button class="step" type="button" data-step="-1" aria-label="前の時刻">${STEP_ICONS.prev}</button>
       <input type="range" id="time" min="0" max="${state.frames.length - 1}" value="${state.index}" aria-label="時刻">
-      <button class="step" type="button" data-step="1" aria-label="次の時刻">▶</button></div>
+      <button class="step" type="button" data-step="1" aria-label="次の時刻">${STEP_ICONS.next}</button>${
+        mode.play ? `<button class="step play" type="button" data-play aria-label="再生">${STEP_ICONS.play}</button>` : ''}</div>
     ${colors ? `<div class="row">${legend(colors)}</div>` : ''}
     ${seg ? `<div class="row note">${esc(mode.unit)}</div>` : ''}`;
 }
@@ -564,6 +584,70 @@ function stepTo(i) {
   showFrame();
 }
 
+// ---------- 雨雲の再生 ----------
+const PLAY_MS = 1000; // 1コマの長さ。気象庁のページ（0.5秒）では速すぎるため、半分の速さにする
+const PLAY_END_MS = 2000; // 最後のコマで止めておく長さ（気象庁のページと同じ）
+const PLAY_WAIT_MS = 5000; // 次の画像がそろうのを待つ長さの上限
+const player = { on: false, timer: 0, next: null };
+
+function showPlayButton() {
+  const b = $('sub').querySelector('[data-play]');
+  if (!b) return;
+  b.innerHTML = player.on ? STEP_ICONS.stop : STEP_ICONS.play;
+  b.setAttribute('aria-label', player.on ? '停止' : '再生');
+}
+function stopPlay() {
+  if (!player.on) return;
+  player.on = false;
+  clearTimeout(player.timer);
+  if (player.next) map.removeLayer(player.next);
+  player.next = null;
+  showPlayButton();
+}
+function startPlay() {
+  player.on = true;
+  showPlayButton();
+  playNext(0);
+}
+// 次の画像を見えない状態で先に読んでおき、時間が来て、画像もそろってから入れ替える
+async function playNext(wait) {
+  const token = state.token;
+  const begin = Date.now();
+  const i = (state.index + 1) % state.frames.length;
+  const alive = () => player.on && token === state.token;
+  // 最初に戻るとき、一覧が古くなっていれば取り直す
+  if (i === 0 && Date.now() - state.loaded > REFRESH_MS) {
+    try {
+      const { list, start } = await MODES[state.mode].frames(state.variant);
+      if (!alive()) return;
+      if (list.length) {
+        Object.assign(state, { frames: list, start, loaded: Date.now() });
+        $('time').max = list.length - 1;
+      }
+    } catch (e) {
+      console.error(e); // 取れないときは、前の一覧のまま続ける
+      if (!alive()) return;
+    }
+  }
+  const layer = player.next = MODES[state.mode].layer(state.frames[i], state.variant);
+  const { opacity } = layer.options;
+  layer.setOpacity(0).addTo(map);
+  const swap = () => {
+    if (!alive()) return;
+    const spent = Date.now() - begin;
+    if (document.hidden || (layer.isLoading() && spent < wait + PLAY_WAIT_MS)) { player.timer = setTimeout(swap, 100); return; }
+    layer.setOpacity(opacity);
+    if (state.layer) map.removeLayer(state.layer);
+    state.layer = layer;
+    player.next = null;
+    state.index = i;
+    $('time').value = i;
+    showWhen(i);
+    playNext(i === state.frames.length - 1 ? PLAY_END_MS : PLAY_MS);
+  };
+  player.timer = setTimeout(swap, Math.max(0, wait - (Date.now() - begin)));
+}
+
 $('modes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mode]');
   if (!b) return;
@@ -574,7 +658,8 @@ $('sub').addEventListener('click', (e) => {
   const t = e.target.closest('button, a');
   if (!t) return;
   if (t.dataset.variant) selectMode(state.mode, t.dataset.variant);
-  else if (t.dataset.step) stepTo(state.index + Number(t.dataset.step));
+  else if (t.dataset.step) { stopPlay(); stepTo(state.index + Number(t.dataset.step)); }
+  else if ('play' in t.dataset) { if (player.on) stopPlay(); else startPlay(); }
   else if ('retry' in t.dataset) selectMode(state.mode, state.variant);
   else if ('reload' in t.dataset) reloadTraffic();
   else if (t.dataset.chiban === 'zoom') zoomChiban(t);
@@ -606,6 +691,7 @@ $('sub').addEventListener('input', (e) => {
     clearTimer = setTimeout(() => store.set('hazard', hazard), 300);
   }
   if (e.target.id !== 'time') return;
+  stopPlay();
   const n = Number(e.target.value);
   showWhen(n);
   clearTimeout(timeTimer);
@@ -647,7 +733,11 @@ for (const [type, t] of Object.entries(TYPES)) {
   }
   if (visible[type] !== false) groups[type].addTo(map);
 }
-const updateFar = () => $('map').classList.toggle('far', map.getZoom() < 12);
+// 広域では印を小さい点にする。河川カメラなどが点になった次の縮尺から、道路カメラと動画配信も点にする（style.css）
+const updateFar = () => {
+  $('map').classList.toggle('far', map.getZoom() < 12);
+  $('map').classList.toggle('farther', map.getZoom() < 11);
+};
 map.on('zoomend', updateFar);
 updateFar();
 
@@ -912,7 +1002,7 @@ function openInfo() {
       提供元：<a href="${OPEN_DATA}" target="_blank" rel="noopener">河内長野市オープンデータ</a><br>
       ライセンス：<a href="${CC_BY}" target="_blank" rel="noopener">クリエイティブ・コモンズ・ライセンス 表示 4.0 国際</a><br>
       形式の変換、必要な項目の抜き出しなどの加工は、このサイトが行ったもので、河内長野市が作成したものではありません。地番図は参考図のため、土地の境界や権利を示すものではありません。</p>
-    <p class="note"><b>そのほか</b><br>地図、航空写真、住所：${GSI}／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／場所の検索の施設のうち、病院・薬局・介護・福祉・店舗など（2026年12月に集めて加工）：<a href="https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html" target="_blank" rel="noopener">厚生労働省「医療情報ネット」</a>、<a href="https://kouseikyoku.mhlw.go.jp/kinki/" target="_blank" rel="noopener">近畿厚生局「保険医療機関・保険薬局の一覧」</a>、<a href="https://www.mhlw.go.jp/stf/kaigo-kouhyou_opendata.html" target="_blank" rel="noopener">厚生労働省「介護サービス情報公表システム」</a>、<a href="https://www.wam.go.jp/" target="_blank" rel="noopener">WAM NET「障害福祉サービス等情報」</a>の各オープンデータ、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>（Meta、Microsoft、Foursquare、AllThePlaces）、各施設と地域ニュースの公開情報。閉店や移転で、実際と異なることがあります／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
+    <p class="note"><b>そのほか</b><br>地図、航空写真、住所：${GSI}（雨雲の画面の地図は、地理院タイルの色を加工）／洪水・内水、土砂災害：<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">「ハザードマップポータルサイト」</a>（土砂災害は「国土数値情報（令和７年度土砂災害警戒区域）」をもとに国土地理院が加工したもの）／道路防災情報：<a href="https://www.kkr.mlit.go.jp/road/doro_bosaijoho_webmap/main/index.html" target="_blank" rel="noopener">「道路防災情報Webマップ」（近畿地方整備局）</a>を加工して作成／写真の住所の「〇番」：街区レベル位置参照情報 国土交通省（加工して表示。目安のため、隣の番になることがあります）／地域ニュースと場所の検索の、住居表示の位置：<a href="https://www.digital.go.jp/policies/base_registry_address" target="_blank" rel="noopener">「アドレス・ベース・レジストリ」（デジタル庁）</a>を加工して作成／地域ニュースと場所の検索の、和泉市の番地の位置：<a href="https://www.city.osaka-izumi.lg.jp/kakukano/soumubu/zeimusitu/gyoumu/sisanzei/1427702120889.html" target="_blank" rel="noopener">和泉市「地番参考図（令和8年1月1日時点）」</a>から番地の位置を読み取って作成。おおよその位置で、権利関係の確認には使えません／河内長野市と和泉市の町名：<a href="https://geoshape.ex.nii.ac.jp/ka/" target="_blank" rel="noopener">『国勢調査町丁・字等別境界データセット』（CODH作成）</a>「令和2年国勢調査町丁・字等別境界データ」（e-Stat）を加工、doi:10.20676/00000450（CC BY 4.0。さらに点を減らし、町名の表記をそろえています。実際の境界と異なることがあります）／写真の目印と、場所の検索の施設：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>（ODbL）、河内長野市と和泉市のホームページ、街区レベル位置参照情報を加工／場所の検索の施設のうち、病院・薬局・介護・福祉・店舗など（2026年12月に集めて加工）：<a href="https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/kenkou_iryou/iryou/newpage_43373.html" target="_blank" rel="noopener">厚生労働省「医療情報ネット」</a>、<a href="https://kouseikyoku.mhlw.go.jp/kinki/" target="_blank" rel="noopener">近畿厚生局「保険医療機関・保険薬局の一覧」</a>、<a href="https://www.mhlw.go.jp/stf/kaigo-kouhyou_opendata.html" target="_blank" rel="noopener">厚生労働省「介護サービス情報公表システム」</a>、<a href="https://www.wam.go.jp/" target="_blank" rel="noopener">WAM NET「障害福祉サービス等情報」</a>の各オープンデータ、<a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>（Meta、Microsoft、Foursquare、AllThePlaces）、各施設と地域ニュースの公開情報。閉店や移転で、実際と異なることがあります／警報、雨雲、積雪：気象庁（地点の積雪は解析積雪深を加工して表示）／渋滞、事故、規制：TomTom／推定気温：Open-Meteo（CC BY 4.0）／道路カメラ：国土交通省 近畿地方整備局／河川カメラ：大阪府河川防災情報／動画：河内長野市、高野町</p>
     <p class="note">渋滞・事故・規制の表示には、<a href="https://www.tomtom.com/en_gb/thirdpartyproductterms/" target="_blank" rel="noopener">TomTomの利用条件（英語）</a>が適用されます。表示を使うと、この条件に同意したものとみなします。</p>
     <p class="note">各機関の公開情報をまとめて表示する非公式のサイトです。機器の故障や通信の遅れで、実際と異なる場合があります。運転中は操作しないでください。</p>`);
 }
@@ -1106,8 +1196,8 @@ function refresh() {
   trafficPaused = Date.now() - lastTouch >= IDLE_MS;
   if (trafficPaused) showTrafficStatus();
   else reloadTraffic();
-  // 時刻を選んで見ている最中は、勝手に最新へ戻さない
-  if (MODES[state.mode].frames && state.index === state.start) selectMode(state.mode, state.variant, true);
+  // 時刻を選んで見ている最中や、再生中は、勝手に最新へ戻さない
+  if (MODES[state.mode].frames && !player.on && state.index === state.start) selectMode(state.mode, state.variant, true);
 }
 setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
 function touched() {

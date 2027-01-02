@@ -24,6 +24,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid #ffa94d; outline-offset: 2px; }
 
 #map { position: fixed; inset: 0; background: #e8ecef; z-index: 0; }
+/* 雨雲の画面だけ、地図を灰色に近づける（弱い雨の白や水色が、地図の白や海の色に紛れないように）。完全な灰色にはせず、色味を半分残す */
+#map[data-mode="rain"] { background: #d5d8da; }
+#map[data-mode="rain"] .leaflet-tile-pane { filter: grayscale(.5) brightness(.91); }
 
 /* 上部：警報と表示の切り替え */
 #top {
@@ -143,7 +146,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .when { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--navy); }
 .row .grow { flex: 1; min-width: 0; }
-.step { width: 40px; min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.step { flex: none; display: grid; place-items: center; width: 40px; min-height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.step svg { width: 20px; height: 20px; fill: var(--navy); }
+#sub .step.play { border-color: var(--navy); background: var(--navy); }
+.step.play svg { fill: #fff; }
 .legend { display: flex; flex: 1; font-size: 11px; text-align: center; }
 .legend span { flex: 1; }
 .legend span::before { content: ""; display: block; height: 8px; background: var(--c); }
@@ -218,6 +224,9 @@ input[type=range] { flex: 1; min-width: 0; height: 30px; accent-color: var(--nav
 /* 広域表示では、河川カメラ、地点情報、ニュースを小さい点にする（色はそのまま） */
 .far .pin.river b, .far .pin.spot b, .far .newspin b { width: 16px; height: 16px; }
 .far .pin.river svg, .far .pin.spot svg, .far .pin.spot em, .far .newspin span { display: none; }
+/* さらに広域にすると、道路カメラと動画配信も同じ大きさの点にする */
+.farther .pin.road b, .farther .pin.video b { width: 16px; height: 16px; }
+.farther .pin.road svg, .farther .pin.video svg { display: none; }
 .incident b {
   position: absolute; left: 6px; top: 6px; width: 24px; height: 24px; border-radius: 5px; background: var(--c); color: #fff;
   border: 2px solid #fff; box-shadow: var(--shadow); font: 700 13px/20px sans-serif; text-align: center;
