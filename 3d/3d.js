@@ -44,6 +44,14 @@ const watch = (kind, work) => async ({ url }, stop) => {
 };
 addProtocol('hazard', watch('ハザード情報', async (url, signal) => (await read(url, signal)) ?? clearTile.slice(0)));
 addProtocol('photo', watch('地図の画像', async (url, signal) => (await read(url, signal)) ?? clearTile.slice(0)));
+// 平面の地図は、等高線を薄くする（amechizu.js）
+addProtocol('chizu', watch('地図の画像', async (url, signal) => {
+  const buf = await read(url, signal);
+  if (!buf) return clearTile.slice(0);
+  if (typeof chizuPaint !== 'function') return buf;
+  const zoom = Number(url.split('/').at(-3));
+  return pngOf(chizuPaint(await createImageBitmap(new Blob([buf])), zoom, chizuUsual));
+}));
 // 標高タイルを、地図の部品が読める書き方に直す。海などの「値なし」は0mにする
 addProtocol('dem', watch('標高', async (url, signal) => {
   const c = canvasOf(256);
@@ -87,7 +95,7 @@ const map = window.map3d = new Map3D({
   style: {
     version: 8,
     sources: {
-      pale: raster('photo://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', 18, GSI),
+      pale: raster('chizu://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', 18, `${GSI}（平面の地図は加工）`),
       photo: raster('photo://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', 18, GSI),
       dem: { type: 'raster-dem', tiles: ['dem://cyberjapandata.gsi.go.jp/xyz/dem_png/{z}/{x}/{y}.png'], tileSize: 256, minzoom: 8, maxzoom: 14, encoding: 'terrarium' },
       ...Object.fromEntries(names.map((n) => [n, raster(`hazard://disaportaldata.gsi.go.jp/raster/${n}/{z}/{x}/{y}.png`, 17, '<a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>')])),
