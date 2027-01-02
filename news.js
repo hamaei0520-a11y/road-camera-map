@@ -4,6 +4,7 @@
 // くわしい内容は、情報元の記事を開いて読んでもらう。
 
 const NEWS_KINDS = { open: '開', close: '閉', event: '催', sale: '売' }; // 印の文字
+const newsMark = (x) => (x.kind === 'close' && x.label[0] === '休' ? '休' : x.label === '改装' ? '改' : NEWS_KINDS[x.kind]); // 休業・休止・休館は「休」、改装は「改」
 const NEWS_ICON = '<path d="M3 5h14v14H5a2 2 0 0 1-2-2zM17 9h4v8a2 2 0 0 1-4 0M6.5 9h7M6.5 12.5h7M6.5 16h4"/>';
 const NEWS_SAME = 30; // この距離までの印は、1つにまとめる（m）
 const NEWS_OLD = 3; // 集めてからこの日数を過ぎたら、更新が止まっていることを知らせる
@@ -16,7 +17,10 @@ const newsDay = (s) => {
 const newsToday = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
 function newsWhen(x) {
-  if (x.kind === 'open' || x.kind === 'close') return x.start ? [`${x.label}の日`, newsDay(x.start)] : ['', ''];
+  if (x.kind === 'open' || x.kind === 'close') {
+    if (x.start && (!x.end || x.start === x.end)) return [`${x.label}の日`, `${newsDay(x.start)}${x.end ? '' : ' から'}`];
+    return x.end ? [`${x.label}の期間`, `${x.start ? `${newsDay(x.start)} 〜 ` : ''}${newsDay(x.end)}${x.start ? '' : ' まで'}`] : ['', ''];
+  }
   if (x.start && x.end) return ['開催日', x.start === x.end ? newsDay(x.start) : `${newsDay(x.start)} 〜 ${newsDay(x.end)}`];
   if (x.end) return ['開催日', `${newsDay(x.end)} まで`];
   return ['開催日', x.start ? `${newsDay(x.start)} から` : ''];
@@ -46,7 +50,7 @@ function openNews(list) {
 
 // 地点情報の「i」と同じ大きさの、ピンクの丸。広域では小さい点になる
 const newsIcon = (list) => L.divIcon({
-  className: 'pin newspin', iconSize: [40, 40], html: `<b style="--c:var(--news)"><span>${NEWS_KINDS[list[0].kind]}</span></b>`,
+  className: 'pin newspin', iconSize: [40, 40], html: `<b style="--c:var(--news)"><span>${newsMark(list[0])}</span></b>`,
 });
 
 async function loadNews() {
@@ -60,6 +64,8 @@ async function loadNews() {
     const near = spots.find((s) => map.distance(s[0], x) <= NEWS_SAME);
     if (near) near.push(x); else spots.push([x]);
   }
+  const order = ['close', 'open', 'sale', 'event']; // 同じ場所に重なるときは、店の情報を先に出す（印の文字も、先頭のものになる）
+  for (const list of spots) list.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   news.made = newsDay(data.made.slice(0, 10));
   news.old = Date.now() - Date.parse(data.made) > NEWS_OLD * 24 * 60 * 60 * 1000;
   return L.layerGroup(spots.map((list) => {

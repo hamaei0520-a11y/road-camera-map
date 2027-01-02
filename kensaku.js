@@ -122,7 +122,8 @@ function findExtra() {
 async function findNews() {
   try {
     const data = await findJson('news.json');
-    return data.items.filter((x) => !x.rough && x.lat && x.kind !== 'close').map((x) => findItem(x.name, '', { label: x.kind === 'open' ? `地域ニュース（${x.label}）` : '地域ニュース', weight: 1, words: [] }, null, Math.round((x.lat - 34) * 1e5), Math.round((x.lng - 135) * 1e5), x.place && x.place !== x.name ? [x.place] : []));
+    const today = typeof newsToday === 'function' ? newsToday() : ''; // 載せる期間を過ぎたものは、地図と同じく出さない
+    return data.items.filter((x) => x.until >= today && !x.rough && x.lat && x.kind !== 'close').map((x) => findItem(x.name, '', { label: x.kind === 'open' ? `地域ニュース（${x.label}）` : '地域ニュース', weight: 1, words: [] }, null, Math.round((x.lat - 34) * 1e5), Math.round((x.lng - 135) * 1e5), x.place && x.place !== x.name ? [x.place] : []));
   } catch { return []; } // なくても、ほかの検索はできる
 }
 // いまの場所の町名
