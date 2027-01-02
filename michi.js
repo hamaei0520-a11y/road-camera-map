@@ -81,7 +81,7 @@ function michiId(z, x, y) {
   return id;
 }
 
-// 線の種類。road：3m未満の道、mid：3m以上5.5m未満の道、wide：5.5m以上の道、hole：トンネル、path：道ではない線（徒歩道・敷地の境・トンネルの中のふち）、wire：送電線、edge：広い道路のふち、rail：鉄道
+// 線の種類。road：3m未満の道、mid：3m以上5.5m未満の道、wide：5.5m以上の道、hole：トンネル、path：道ではない線（徒歩道・敷地の境・トンネルの中のふち）、wire：送電線、edge：広い道路のふち、rail：鉄道、sign：田畑や林の記号（点）
 function michiKind(layer, code, width) {
   if (layer === 'RdCL') {
     if (code === 2721 || code === 2723) return 'path';
@@ -92,6 +92,7 @@ function michiKind(layer, code, width) {
   if (layer === 'RdEdg') return code === 2204 ? 'path' : code === 2201 || code === 2203 ? 'edge' : null; // 2204はトンネルの中
   if (layer === 'RailCL' || layer === 'RailTrCL') return 'rail';
   if (layer === 'PwrTrnsmL') return 'wire';
+  if (layer === 'Anno') return code >= 6311 && code < 6400 ? 'sign' : null; // 6301は墓地なので、入れない
   return layer === 'SpcfArea' && code === 6101 ? 'path' : null;
 }
 // 中身（Mapbox Vector Tile 形式）から、要る線だけを取り出す。点は 0〜1（はみ出しあり）
@@ -125,13 +126,13 @@ function michiLines(b) {
       else if (n === 4) values.push(r);
       else if (n === 5) extent = r;
     });
-    if (!/^(RdCL|RdEdg|RailCL|RailTrCL|SpcfArea|PwrTrnsmL)$/.test(name)) return;
+    if (!/^(RdCL|RdEdg|RailCL|RailTrCL|SpcfArea|PwrTrnsmL|Anno)$/.test(name)) return;
     const value = values.map((r) => { let v = null; open(r, (n, x) => { v = n === 1 ? text(x) : x; }); return v; });
     for (const item of items) {
       let tags = [], shape = [], type = 0;
       open(item, (n, r) => { if (n === 2) tags = ints(r); else if (n === 3) type = r; else if (n === 4) shape = ints(r); });
       const of = (key) => { for (let i = 0; i < tags.length; i += 2) if (keys[tags[i]] === key) return value[tags[i + 1]]; return null; };
-      const kind = type === 2 && michiKind(name, of('vt_code'), of('vt_rnkwidth'));
+      const kind = type === (name === 'Anno' ? 1 : 2) && michiKind(name, of('vt_code'), of('vt_rnkwidth'));
       if (!kind) continue;
       for (let i = 0, x = 0, y = 0, pts; i < shape.length;) {
         const order = shape[i++];
@@ -143,7 +144,7 @@ function michiLines(b) {
       }
     }
   });
-  return out.filter((l) => l.pts.length > 1);
+  return out.filter((l) => l.pts.length > 1 || l.kind === 'sign');
 }
 async function michiTile(z, x, y) {
   const id = michiId(z, x, y);

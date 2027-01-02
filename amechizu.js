@@ -3,11 +3,21 @@
 // ・すべての画面：等高線を薄くする（chizuContour）
 // ・すべての画面：細い道を、細い2本線で描き直す。道ではない線は薄くし、送電線は消す（chizuLanes。道かどうかは michi.js のデータで見分ける）
 // ・雨雲の画面：等高線を消し、道路・鉄道・地名を濃くする（chizuRain）
+// ・雨雲以外の画面：道路・鉄道・建物を濃く、国道・高速道路を鮮やかにする（chizuTone）。田畑や林の記号は薄くする（chizuSigns）
 const CHIZU_KEEP = (zoom) => (zoom >= 16 ? 0.12 : 0.2); // 雨雲以外の画面で残す、等高線の濃さ（0なら全部消える）。大きく拡大すると線が太くなるので、さらに薄くする
 const CHIZU_SIZE = 256;
 const CHIZU_FINE = [12, 15, 16]; // 1段細かい縮尺の画像が、同じ絵柄のまま2倍の細かさになっている縮尺。細かい画面では、そちらを縮めて使う
 const CHIZU_WAIT = 1500; // 道路のデータを待つ時間（ミリ秒）。過ぎたら先に地図を出し、届いてから描き直す
 const CHIZU_RETRY = 2; // 接続が切れて地図の一部が抜けることがあるので、取り直す回数
+// 雨雲以外の画面の濃さ。[元の濃さ, 変えたあとの濃さ] を並べたもの（白が0、黒が255）。間はなめらかにつなぐ。
+// 濃さをなめらかに変えるだけなので、線のふちの中間の色が残り、ギザギザにならない（点ごとに「線かどうか」を決めて塗ると、ギザギザになる）
+const TONE = {
+  far: [[0, 0], [15, 18], [35, 54], [85, 116], [115, 160], [255, 255]], // 13まで：家並み15、道路35、地名85、鉄道115
+  near: [[0, 0], [12, 12], [45, 54], [155, 188], [255, 255]], // 14から：建物45、道路のふちと細い道155。12までは、薄くした等高線があるので変えない
+};
+const TONE_RAIL = 0.1; // 14からの鉄道を、道路よりさらに濃くする割合
+const TONE_ROAD = { orange: [1, 1.34, 1.36], green: [1.26, 1.1, 1.22] }; // 国道（橙）と高速道路（緑）の、色の強さ（赤・緑・青の順。1なら元のまま）
+const SIGN_KEEP = 0.25; // 田・畑・果樹園・竹林・広葉樹林・針葉樹林・荒地などの記号の濃さ。1なら元のまま
 const RAIN_COLOR = { river: [214, 226, 252], road: [240, 150, 30], highway: [20, 160, 90] };
 
 // まわり (2r+1)×(2r+1) の点の合計
@@ -185,6 +195,125 @@ function chizuRain(px, size, zoom, isRail) {
   }
 }
 
+const chizuRamp = (v, a, b) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; // a から b にかけて、0から1へなめらかに変わる
+const chizuTable = Object.fromEntries(Object.entries(TONE).map(([name, list]) => [name, Float32Array.from({ length: 256 }, (_, d) => {
+  const k = Math.max(1, list.findIndex(([from]) => from >= d));
+  const [[a, b], [c, e]] = [list[k - 1], list[k]];
+  return b + (e - b) * (d - a) / (c - a);
+})]));
+// 雨雲以外の画面の塗り方。等高線を薄くしたあとの画像に使う。lines は道路のデータ（鉄道の場所を知るため。なければ、鉄道も道路と同じ濃さになる）
+function chizuTone(px, size, zoom, lines) {
+  const table = chizuTable[zoom >= 14 ? 'near' : 'far'];
+  let rail = null; // 鉄道の上は4、離れるほど小さく、0まで
+  for (const { kind, pts } of lines ?? []) {
+    if (kind !== 'rail') continue;
+    rail ??= [3, 2, 1, 0].map((far) => ({ far, mark: new Uint8Array(size * size) }));
+    for (const { far, mark } of rail) chizuStamp(mark, size, pts, { 14: 1.5, 15: 2, 16: 2.8, 17: 5, 18: 6 }[zoom] + far);
+  }
+  let side = null; // 13まで：国道・高速道路と、そのすぐとなり。ふちの灰色が途切れているので、濃くすると黒い点々になる
+  if (zoom < 14) {
+    side = new Float32Array(size * size);
+    for (let i = 0, p = 0; i < size * size; i++, p += 4) if (px[p + 2] < 226 || px[p] < 226) side[i] = chizuRamp(Math.max(px[p] - px[p + 2], px[p + 1] - px[p]), 30, 60);
+    side = chizuSum(side, size, 1);
+  }
+  for (let i = 0, p = 0; i < size * size; i++, p += 4) {
+    const r = px[p], g = px[p + 1], b = px[p + 2];
+    if (r + g + b > 762) continue;
+    const top = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const d = 255 - top;
+    let to = table[d];
+    if (rail && d > 45) to = Math.min(255, to * (1 + TONE_RAIL * (rail[0].mark[i] + rail[1].mark[i] + rail[2].mark[i] + rail[3].mark[i]) / 4 * chizuRamp(d, 45, 120)));
+    to -= d;
+    if (side?.[i]) to *= 1 - Math.min(1, side[i]) * (1 - chizuRamp(d, 95, 112)); // 鉄道（115）は、国道のそばでも濃くする
+    if (r - b <= 34 && g - r <= 20) { px[p] = r - to; px[p + 1] = g - to; px[p + 2] = b - to; continue; } // 灰色と青（ほとんどの点）
+    // 薄くした等高線は色が弱い（橙の強さ28まで）ので、ここでは変わらない。国道の強さは105
+    const orange = r >= g && g > b ? chizuRamp(r - b, 34, 80) * chizuRamp(top, 215, 250) : 0;
+    const green = g > r && g > b ? chizuRamp(g - r, 20, 70) * chizuRamp(top, 170, 210) : 0;
+    const gray = g > r ? 1 - chizuRamp(g - r, 20, 70) : 1; // 緑の駅名などは濃くしない
+    const [by, a] = orange ? [TONE_ROAD.orange, orange] : [TONE_ROAD.green, green];
+    for (let c = 0; c < 3; c++) {
+      const v = px[p + c];
+      px[p + c] = v - to * gray - (255 - v) * (by[c] - 1) * a;
+    }
+  }
+}
+// 田畑や林の記号を薄くする。場所は道路のデータにある（kind: 'sign'）。墓地・学校・神社などの記号は入っていない
+function chizuSigns(px, size, zoom, lines) {
+  if (zoom === 13) { chizuSmall(px, size); return; }
+  const half = { 14: 6, 15: 7, 16: 9, 17: 16 }[zoom];
+  if (!half || !lines) return;
+  const pale = (p, keep) => { for (let c = p; c < p + 3; c++) px[c] = 255 - (255 - px[c]) * keep; };
+  const w = half * 2 + 1;
+  const thin = zoom === 14 ? 25 : 52; // これより薄いかたまりは、記号とみなさない（14は線が細く、記号も薄い）
+  for (const { kind, pts: [[cx, cy]] } of lines) {
+    if (kind !== 'sign') continue;
+    const [x0, y0] = [Math.floor(cx) - half, Math.floor(cy) - half];
+    const dark = new Int16Array(w * w); // 灰色の点の濃さ。灰色でない所と、画像の外は0
+    for (let j = 0; j < w; j++) {
+      for (let i = 0; i < w; i++) {
+        const [x, y] = [x0 + i, y0 + j];
+        if (x < 0 || y < 0 || x >= size || y >= size) continue;
+        const p = (y * size + x) * 4;
+        const r = px[p], g = px[p + 1], b = px[p + 2];
+        if (b > 235 && b - r > 3 && Math.abs(g - r) < 3 + (255 - r) * 0.08) pale(p, SIGN_KEEP); // 田の記号だけの青。川の青は、緑が赤より強い
+        else if (Math.max(r, g, b) - Math.min(r, g, b) < 14) dark[j * w + i] = 255 - Math.max(r, g, b);
+      }
+    }
+    // つながった点が、記号の大きさの中に収まっているものだけ。はみ出すのは、道路や等高線など。建物とつながっているときは、建物より濃い点だけで見る
+    const done = new Uint8Array(w * w);
+    for (const least of [3, 52]) {
+      const seen = new Uint8Array(w * w);
+      for (let s = 0; s < w * w; s++) {
+        if (seen[s] || done[s] || dark[s] <= least) continue;
+        const list = [s];
+        let most = 0, out = false, house = 0;
+        seen[s] = 1;
+        for (let k = 0; k < list.length; k++) {
+          const q = list[k], i = q % w;
+          most = Math.max(most, dark[q]);
+          if (dark[q] === 45) house++; // 建物の灰色
+          if (!i || i === w - 1 || q < w || q >= w * w - w) { out = true; continue; }
+          for (let dy = -w; dy <= w; dy += w) for (let e = q + dy - 1; e <= q + dy + 1; e++) if (!seen[e] && !done[e] && dark[e] > least) { seen[e] = 1; list.push(e); }
+        }
+        if (out || most > 170 || most < thin || house > 2) continue; // 170より濃いのは文字
+        const fade = (q) => { done[q] = 1; pale(((y0 + Math.floor(q / w)) * size + x0 + q % w) * 4, SIGN_KEEP); };
+        list.forEach(fade);
+        if (least > 3) for (const q of list) for (const e of [q - 1, q + 1, q - w, q + w]) if (!done[e] && dark[e] > 3 && dark[e] < 45) fade(e); // ふちのぼけた点
+      }
+    }
+  }
+}
+// 13の画像の記号は、薄い灰色の、ぽつんとある小さなかたまり（この縮尺では道路のデータを読んでいない）
+function chizuSmall(px, size) {
+  const n = size * size;
+  const on = new Uint8Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) { // 1：灰色の点、8：川などの青、9：国道・高速道路
+    const top = Math.max(px[p], px[p + 1], px[p + 2]), low = Math.min(px[p], px[p + 1], px[p + 2]);
+    on[i] = top - low > 24 ? (px[p + 2] === top ? 8 : 9) : px[p] < 236 && top - low < 4 ? 1 : 0;
+  }
+  for (let s = 0; s < n; s++) {
+    if (on[s] !== 1) continue;
+    const list = [s];
+    let [x0, x1, y0, y1, low, color] = [size, 0, size, 0, 255, false];
+    on[s] = 2;
+    for (let k = 0; k < list.length; k++) {
+      const q = list[k], x = q % size, y = (q - x) / size;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      low = Math.min(low, px[q * 4]);
+      for (let b = Math.max(0, y - 1); b <= Math.min(size - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(size - 1, x + 1); a++) {
+        const e = b * size + a;
+        if (on[e] === 1) { on[e] = 2; list.push(e); } else if (on[e] === 9) color = true;
+      }
+    }
+    if (color || x1 - x0 > 6 || y1 - y0 > 6 || low < 195) continue; // 色に接するものは国道のふちの切れ端、大きいものは道路や線、濃いものは文字
+    const pale = (q) => { for (let c = q * 4; c < q * 4 + 3; c++) px[c] = 255 - (255 - px[c]) * SIGN_KEEP; };
+    for (const q of list) { // 記号と、そのふちのぼけた点
+      pale(q);
+      for (const e of [q % size ? q - 1 : -1, q % size < size - 1 ? q + 1 : -1, q - size, q + size]) if (e >= 0 && e < n && !on[e]) { on[e] = 3; pale(e); }
+    }
+  }
+}
+
 // 細い道（元の地図では1本の太い線）を、細い2本線で描き直す。縮尺15〜17だけ（18は元から2本線、14までは線が細すぎて2本にできない）
 // thin・rail: 線の太さの境目（これより細いのは大きい道路のふち、太いのは鉄道）、wide: 描く太さ、rim: ふちの太さ、ink: ふちの色、sure: 道路のデータの所に、太い線があるとみなす濃さ
 const LANE = {
@@ -192,7 +321,7 @@ const LANE = {
   16: { sure: 0.6, r: 2, thin: 1.95, wide: 3.9, rim: 0.85, ink: 100 },
   17: { sure: 0.7, r: 4, thin: 4.03, rail: 5.5, wide: 5.2, rim: 1.1, ink: 100 },
 };
-const LANE_PALE = 0.4; // 道ではない線（徒歩道の破線、敷地の境、トンネルの口など）の濃さ。1なら元のまま
+const LANE_PALE = { rain: 0.4, other: 0.33 }; // 道ではない線（徒歩道の破線、敷地の境、トンネルの口など）の濃さ。1なら元のまま。雨雲以外は、あとで全体を濃くする（chizuTone）分だけ、先に薄くしておく
 const LANE_PAD = 14; // 継ぎ目で線がずれないように、となりの画像の中身も、この幅だけ見る。まだ届いていなければ、端の点をくり返す
 
 // 線を、太さ1の中心線にする（Zhang-Suen の方法）
@@ -641,7 +770,7 @@ function chizuTrace(ink, found, lanes) {
 }
 // 細い道を px から消し、描き直すための線を返す。道ではない線は薄くする。
 // next8(dx, dy) は、となりの画像の中身（データがあるときは使わない）。lines は道路のデータ（michi.js）。データがないときは、線の太さだけで見分ける
-function chizuLanes(px, size, zoom, next8 = () => null, lines = null) {
+function chizuLanes(px, size, zoom, next8 = () => null, lines = null, paleness = LANE_PALE.rain) {
   const o = LANE[zoom];
   if (!o && !lines?.some((l) => l.kind === (zoom === 18 ? 'path' : 'wire'))) return null;
   const ink = chizuInk(px, size, lines ? () => null : next8);
@@ -755,7 +884,7 @@ function chizuLanes(px, size, zoom, next8 = () => null, lines = null) {
       }
       if (!(gone[i] && gray[i] && v[i] < 254) && (keep[i] || !(mark[i] || (pale[i] && wet[i])))) continue;
       const to = ground(x, y, gone[i]);
-      for (let c = 0; c < 3; c++) px[p + c] = mark[i] || gone[i] ? to[c] : to[c] + (px[p + c] - to[c]) * LANE_PALE;
+      for (let c = 0; c < 3; c++) px[p + c] = mark[i] || gone[i] ? to[c] : to[c] + (px[p + c] - to[c]) * paleness;
     }
   }
   const hole = []; // 2本線がかかる所のうち、大きい道の中。ここには重ねない
@@ -936,8 +1065,14 @@ async function chizuMake({ z, x, y, rain, dense }, early, stop = () => false) {
     const all = new Uint8ClampedArray((size * k) ** 2 * 4);
     const lanes = list.map(({ i, j, X, Y }, n) => {
       const data = px[n].slice();
-      const lane = chizuLanes(data, size, Z, (dx, dy) => near?.get(`${X + dx}/${Y + dy}`), lines?.[n] ?? null);
+      const road = lines?.[n] ?? null;
+      if (!rain) chizuSigns(data, size, Z, road);
+      const lane = chizuLanes(data, size, Z, (dx, dy) => near?.get(`${X + dx}/${Y + dy}`), road, rain ? LANE_PALE.rain : LANE_PALE.other);
       if (rain) chizuRain(data, size, Z, lane?.isRail);
+      else {
+        chizuTone(data, size, Z, road);
+        if (lane?.ink) lane.ink = 255 - Math.round(chizuTable.near[255 - lane.ink]); // 描き直す細い道も、同じだけ濃くする
+      }
       for (let row = 0; row < size; row++) all.set(data.subarray(row * size * 4, (row + 1) * size * 4), ((j * size + row) * size * k + i * size) * 4);
       return lane;
     });
