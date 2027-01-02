@@ -1,11 +1,12 @@
 'use strict';
 // 下の地図。国土地理院の淡色地図の画像を、その場で塗り直す（2Dと3Dの両方で使う）。
 // ・すべての画面：等高線を薄くする（chizuContour）
-// ・すべての画面：細い道を、細い2本線で描き直す（chizuLanes）
+// ・すべての画面：細い道を、細い2本線で描き直す。道ではない線は薄くし、送電線は消す（chizuLanes。道かどうかは michi.js のデータで見分ける）
 // ・雨雲の画面：等高線を消し、道路・鉄道・地名を濃くする（chizuRain）
 const CHIZU_KEEP = (zoom) => (zoom >= 16 ? 0.12 : 0.2); // 雨雲以外の画面で残す、等高線の濃さ（0なら全部消える）。大きく拡大すると線が太くなるので、さらに薄くする
 const CHIZU_SIZE = 256;
 const CHIZU_SCALE = window.devicePixelRatio > 1 ? 2 : 1; // 細かい画面（スマホなど）では、細い道を縦横2倍の細かさで描く
+const CHIZU_WAIT = 1500; // 道路のデータを待つ時間（ミリ秒）。過ぎたら先に地図を出し、届いてから描き直す
 const CHIZU_RETRY = 3; // 接続が切れて地図の一部が抜けることがあるので、取り直す回数
 const RAIN_COLOR = { river: [214, 226, 252], road: [240, 150, 30], highway: [20, 160, 90] };
 
@@ -185,12 +186,13 @@ function chizuRain(px, size, zoom, isRail) {
 }
 
 // 細い道（元の地図では1本の太い線）を、細い2本線で描き直す。縮尺15〜17だけ（18は元から2本線、14までは線が細すぎて2本にできない）
-// thin・rail: 線の太さの境目（これより細いのは大きい道路のふち、太いのは鉄道）、wide: 描く太さ、rim: ふちの太さ、ink: ふちの色
+// thin・rail: 線の太さの境目（これより細いのは大きい道路のふち、太いのは鉄道）、wide: 描く太さ、rim: ふちの太さ、ink: ふちの色、sure: 道路のデータの所に、太い線があるとみなす濃さ
 const LANE = {
-  15: { r: 1, thin: 1.03, rail: 1.58, wide: 2.5, rim: 0.6, ink: 120 },
-  16: { r: 2, thin: 1.95, wide: 3.9, rim: 0.85, ink: 100 },
-  17: { r: 4, thin: 4.03, rail: 5.5, wide: 5.2, rim: 1.1, ink: 100 },
+  15: { sure: 0.5, r: 1, thin: 1.03, rail: 1.58, wide: 2.5, rim: 0.6, ink: 120 },
+  16: { sure: 0.6, r: 2, thin: 1.95, wide: 3.9, rim: 0.85, ink: 100 },
+  17: { sure: 0.7, r: 4, thin: 4.03, rail: 5.5, wide: 5.2, rim: 1.1, ink: 100 },
 };
+const LANE_PALE = 0.4; // 道ではない線（徒歩道の破線、敷地の境、トンネルの口など）の濃さ。1なら元のまま
 const LANE_PAD = 14; // 継ぎ目で線がずれないように、となりの画像の中身も、この幅だけ見る。まだ届いていなければ、端の点をくり返す
 
 // 線を、太さ1の中心線にする（Zhang-Suen の方法）
@@ -257,9 +259,8 @@ function chizuChains(m, w, list) {
   return { chains, next };
 }
 
-// 線を1本ずつに分け、細い道（lane）・大きい道路のふち（rim）・鉄道（rail）・枝（spur）に分ける
-function chizuFind(px, size, zoom, next8) {
-  const o = LANE[zoom];
+// 灰色の線の濃さ（cov）などを調べる。まわりに LANE_PAD の幅を足した大きさ（w×w）で返す
+function chizuInk(px, size, next8) {
   const pad = LANE_PAD;
   const w = size + pad * 2;
   const n = w * w;
@@ -267,6 +268,8 @@ function chizuFind(px, size, zoom, next8) {
   const gray = new Uint8Array(n);
   const text = new Uint8Array(n);
   const water = new Uint8Array(n); // 海や池の水面
+  const blue = new Uint8Array(n); // 川・池・青い記号
+  const sign = new Uint8Array(n); // 国道番号の印
   const part = (c) => (c < pad ? -1 : c >= pad + size ? 1 : 0);
   const side = [-1, 0, 1].map((dy) => [-1, 0, 1].map((dx) => (dx || dy ? next8(dx, dy) : px)));
   const clip = (c) => Math.max(0, Math.min(size - 1, c));
@@ -282,6 +285,8 @@ function chizuFind(px, size, zoom, next8) {
       const low = a < b ? (a < c ? a : c) : (b < c ? b : c);
       v[i] = top;
       if (a > 180 && c - a > 55 && c - a < 75) water[i] = 1;
+      if (c - a > 25) blue[i] = 1;
+      if (a === 38 && b === 104 && c === 255) sign[i] = 1;
       if (top - low < Math.max(8, top - 100)) gray[i] = 1; // 川などと重なってぼけた点も、線とみなす
       if (top < 70 || (low < 60 && top < 150)) text[i] = 1; // 黒い文字と、駅名などの濃い緑の文字
     }
@@ -302,6 +307,17 @@ function chizuFind(px, size, zoom, next8) {
     cov[i] = Math.min(1, (bg - c) / (bg - 100));
     if (cov[i] >= 0.5) ske[i] = 1;
   }
+  if (sign.includes(1)) {
+    const many = chizuSum(sign, w, 2);
+    for (let i = 0; i < n; i++) sign[i] = sign[i] && many[i] >= 10 ? 1 : 0;
+    chizuGrow(sign, w, 7);
+  }
+  return { pad, w, n, v, gray, text, water, blue, sign, by, cov, ske, side };
+}
+// 線を1本ずつに分け、細い道（lane）・大きい道路のふち（rim）・鉄道（rail）・枝（spur）に分ける
+function chizuFind(ink, size, zoom) {
+  const o = LANE[zoom];
+  const { pad, w, n, water, cov, ske, side } = ink;
   const { chains: whole, next } = chizuChains(ske, w, chizuThin(ske, w));
   const sum = chizuSum(cov, w, o.r);
   chizuGrow(water, w, Math.min(4, o.r + 1));
@@ -395,49 +411,165 @@ function chizuFind(px, size, zoom, next8) {
     if (!set.some((d) => has(d.pts[0], 'lane') || has(d.pts.at(-1), 'lane'))) continue;
     for (const d of rail) d.kind = d.pts.length <= o.wide * 2.5 && (at.get(d.pts[0]).length === 1 || at.get(d.pts.at(-1)).length === 1) ? 'spur' : 'lane';
   }
-  return { o, w, pad, v, gray, text, by, cov, chains, at, has, inside, n };
+  return { o, chains, has, inside };
 }
-// 細い道を px から消し、描き直すための線を返す。next8(dx, dy) は、となりの画像の中身
-function chizuLanes(px, size, zoom, next8 = () => null) {
-  const f = LANE[zoom] && chizuFind(px, size, zoom, next8);
-  if (!f) return null;
-  const { o, w, pad, v, gray, text, by, cov, chains, at, has, inside, n } = f;
-  const lanes = chains.filter((c) => c.kind === 'lane' || (c.kind === 'spur' && (has(c.pts[0], 'lane') || has(c.pts.at(-1), 'lane'))));
-  const rail = new Uint8Array(n);
-  for (const c of chains) if (c.kind === 'rail') for (const i of c.pts) rail[i] = 1;
-  const solid = new Uint8Array(n);
-  for (let i = 0; i < n; i++) solid[i] = cov[i] >= 0.35 ? 1 : 0;
-  chizuGrow(rail, w, zoom - 13, solid);
-  const isRail = (x, y) => rail[(y + pad) * w + x + pad];
-  if (!lanes.length) return { isRail };
-  // 元の線を消す。となりの大きい道路のふちは残す
-  const mark = new Uint8Array(n);
-  const keep = new Uint8Array(n);
-  const ink = new Uint8Array(n);
-  for (let i = 0; i < n; i++) ink[i] = cov[i] > 0.03 ? 1 : 0;
-  for (const c of lanes) for (const i of c.pts) mark[i] = 1;
-  for (const c of chains) if (c.kind === 'rim' || c.kind === 'rail') for (const i of c.pts) { keep[i] = 1; mark[i] = 0; }
-  chizuGrow(keep, w, 1);
-  chizuGrow(mark, w, zoom - 13, ink);
-  const under = mark.slice();
-  chizuGrow(under, w, 2);
-  const ground = (i) => { // 線の下の色。まわりの明るい点の平均
-    let sum = 0, many = 0;
-    for (let d = -3; d <= 3; d++) for (let j = i + d * w - 3; j <= i + d * w + 3; j++) if (v[j] >= 200) { sum += v[j]; many++; }
-    return many ? sum / many : 255;
-  };
-  const over = [];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y + pad) * w + x + pad;
-      const p = (y * size + x) * 4;
-      if (under[i] && by[i]) { // 文字は、道の上に描き直す
-        if (text[i]) over.push(p, px[p], px[p + 1], px[p + 2], 255);
-        else if (gray[i] && v[i] < 240) over.push(p, 0, 0, 0, 255 - v[i]);
+// 線のまわり r までに、印を付ける
+function chizuStamp(mark, w, pts, r, value = 1) {
+  for (let k = 0; k < pts.length; k++) {
+    const [ax, ay] = pts[Math.max(0, k - 1)];
+    const [bx, by] = pts[k];
+    const many = Math.ceil(Math.hypot(bx - ax, by - ay) / 0.7) || 1;
+    for (let s = 1; s <= many; s++) {
+      const x = ax + (bx - ax) * s / many, y = ay + (by - ay) * s / many;
+      if (x < -r || y < -r || x > w + r || y > w + r) continue;
+      for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(w - 1, y + r); j++) {
+        for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(w - 1, x + r); i++) if ((i + 0.5 - x) ** 2 + (j + 0.5 - y) ** 2 <= r * r) mark[j * w + i] = value;
       }
-      if (mark[i] && !keep[i]) px[p] = px[p + 1] = px[p + 2] = ground(i);
     }
   }
+}
+// 道路のデータの線のうち、地図の画像で太い1本の線になっている所だけを返す（大きい道路は、画像でも2本線なので要らない）
+function chizuRoads(ink, zoom, lines, rail) {
+  const { w, n, pad, v, blue, sign, by } = ink;
+  const cov = ink.cov.slice();
+  for (let i = 0; i < n; i++) if (blue[i] && !by[i]) cov[i] = Math.max(cov[i], Math.min(1, (255 - v[i]) / 130));
+  const o = LANE[zoom];
+  const half = o.wide / 2;
+  const reach = zoom === 17 ? [-1, 0, 1] : [-0.5, 0, 0.5];
+  const at = (x, y) => { // となり4点から求めた、線の濃さ
+    const fx = x - 0.5, fy = y - 0.5, i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j, p = j * w + i;
+    return (cov[p] * (1 - a) + cov[p + 1] * a) * (1 - b) + (cov[p + w] * (1 - a) + cov[p + w + 1] * a) * b;
+  };
+  const tries = (kind) => (zoom > 15 ? [0, -1, 1] : kind === 'mid' ? [0] : [0, -0.5, 0.5, -1, 1]); // 15では、3m以上の道のふちを、1本の線と見まちがえないようにする
+  const dark = [], white = [];
+  for (const { kind, pts } of lines) {
+    if (kind !== 'road' && kind !== 'mid') continue; // 5.5m以上の道路は、どの縮尺でも2本線
+    const line = [];
+    for (let k = 1; k < pts.length; k++) { // 1点ずつに刻む
+      const [ax, ay] = pts[k - 1], [bx, by] = pts[k];
+      const many = Math.ceil(Math.hypot(bx - ax, by - ay));
+      for (let s = k > 1 ? 1 : 0; s <= many; s++) line.push([ax + (bx - ax) * s / (many || 1) + pad, ay + (by - ay) * s / (many || 1) + pad]);
+    }
+    // 1：太い線がある、0と-2：ない、-3：画像の外（となりの画像が描く）、-1：川や文字と重なって分からない。川と重なった所は、暗さだけで見る
+    const on = line.map(([x, y], k) => {
+      if (x < pad || y < pad || x >= w - pad || y >= w - pad) return -3;
+      const i = Math.floor(y) * w + Math.floor(x);
+      if (sign[i] || rail[i]) return -2; // 国道番号の印や鉄道の上には描かない
+      const a = line[Math.max(0, k - 2)], b = line[Math.min(line.length - 1, k + 2)];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const [nx, ny] = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
+      let best = 0;
+      for (const s of tries(kind)) best = Math.max(best, reach.reduce((t, r) => t + at(x + nx * (s + r), y + ny * (s + r)), 0) / 3);
+      if (best > o.sure) return 1;
+      return [i, i - 1, i + 1, i - w, i + w].some((j) => blue[j] || by[j]) ? -1 : 0;
+    });
+    for (let k = 0, from = 0; k <= on.length; k++) { // 長く分からない所は、ないとみなす
+      if (on[k] === -1) continue;
+      if (k - from > 24) on.fill(0, from, k);
+      from = k + 1;
+    }
+    const runs = [];
+    const yes = (v) => v > 0 || v === -1 || v === -3;
+    on.forEach((v, k) => { if (yes(v)) { if (k && yes(on[k - 1])) runs.at(-1)[1] = k; else runs.push([k, k]); } });
+    for (let k = 1; k < runs.length; k++) if (runs[k][0] - runs[k - 1][1] < 8 && !on.slice(runs[k - 1][1], runs[k][0]).includes(-2)) { runs[k - 1][1] = runs[k][1]; runs.splice(k--, 1); }
+    for (const [a, b] of runs) {
+      let sure = 0, seen = 0;
+      for (let k = a; k <= b; k++) { if (on[k] !== -3) seen++; if (on[k] === 1) sure++; }
+      const whole = !a && b === line.length - 1;
+      if (sure < Math.max(seen < b - a + 1 ? 1 : 3, seen * 0.45) || (!whole && b - a < half + 2)) continue; // 大きい道路のふちを横切っただけの所は、はぶく
+      let [c, d] = [a, b];
+      if (a) c += Math.round(half + 1); // 大きい道路につながる端。ふちの線は、その手前で止める
+      if (b < line.length - 1) d -= Math.round(half + 1);
+      const move = (k) => [line[k][0] - pad, line[k][1] - pad];
+      const slice = (from, to) => Array.from({ length: to - from + 1 }, (_, k) => move(from + k));
+      white.push(slice(a, b));
+      if (d > c) dark.push(slice(c, d));
+    }
+  }
+  return { dark, white };
+}
+// 送電線（細い直線。18の画像にはない）と、鉄塔の小さな点に、消す印を付ける
+// mark は描き直す細い道の点（鉄塔の点とつながっていても、別のものとして扱う）。rim は幅のある道のまわり
+function chizuWires({ w, n, cov }, gone, wires, zoom, mark, rim) {
+  const r = { 14: 1.9, 15: 1.3, 16: 1.3, 17: 1.8 }[zoom];
+  const near = new Uint8Array(n);
+  for (const pts of wires) {
+    chizuStamp(gone, w, pts, r);
+    chizuStamp(near, w, pts, { 14: 5, 15: 6, 16: 8, 17: 13 }[zoom]);
+  }
+  // 鉄塔の点は、送電線のそばにある、縦横とも小さなかたまり
+  const most = { 14: 4, 15: 5, 16: 6, 17: 9 }[zoom];
+  const seen = new Uint8Array(n);
+  const spots = [];
+  for (let i = 0; i < n; i++) {
+    if (!near[i] || seen[i] || gone[i] || mark[i] || cov[i] <= 0.03) continue;
+    const list = [i];
+    let [x0, x1, y1] = [i % w, i % w, 0];
+    const y0 = Math.floor(i / w);
+    seen[i] = 1;
+    for (let k = 0; k < list.length; k++) {
+      const x = list[k] % w;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, Math.floor(list[k] / w));
+      if (!x || x === w - 1) continue;
+      for (let dy = -w; dy <= w; dy += w) for (let j = list[k] + dy - 1; j <= list[k] + dy + 1; j++) if (cov[j] > 0.03 && !gone[j] && !mark[j] && !seen[j]) { seen[j] = 1; list.push(j); }
+    }
+    if (x1 - x0 < most && y1 - y0 < most) spots.push(...list);
+  }
+  for (const i of spots) gone[i] = 2;
+  // 道路のふちなどと交わる所は、そちらが切れないように残す
+  const line = (x, y) => { const i = (y | 0) * w + (x | 0); return x >= 0 && y >= 0 && x < w && y < w && cov[i] > 0.4 && gone[i] !== 2; };
+  const over = [];
+  for (const pts of wires) {
+    for (let k = 1; k < pts.length; k++) {
+      const [[ax, ay], [bx, by]] = [pts[k - 1], pts[k]];
+      const d = Math.hypot(bx - ax, by - ay) || 1;
+      const [nx, ny] = [-(by - ay) / d, (bx - ax) / d];
+      const turns = []; // 送電線に対して斜めの向き。送電線から同じだけ離れた点を見る
+      for (let t = 30; t <= 150; t += 15) {
+        const c = 1 / Math.tan(t * Math.PI / 180);
+        turns.push(ny * c + nx, -nx * c + ny);
+      }
+      for (let s = 0; s <= d; s += 0.5) {
+        const x = ax + (bx - ax) * s / d, y = ay + (by - ay) * s / d;
+        if (x < 0 || y < 0 || x >= w || y >= w || !rim[(y | 0) * w + (x | 0)]) continue;
+        for (let t = 0; t < turns.length; t += 2) {
+          const p = turns[t], q = turns[t + 1], a = r + 1, b = r + 1.8;
+          if ((line(x + p * a, y + q * a) || line(x + p * b, y + q * b)) && (line(x - p * a, y - q * a) || line(x - p * b, y - q * b))) { over.push([x, y]); break; }
+        }
+      }
+    }
+  }
+  for (const p of over) chizuStamp(gone, w, [p], r, 0);
+  for (const i of spots) gone[i] = 1;
+}
+// 15のトンネルの口（小さな弓形の線）に、薄くする印を付ける
+function chizuHoles({ w, pad }, pale, wide, lines) {
+  const ends = new Map();
+  for (const { kind, pts } of lines) {
+    if (kind !== 'hole') continue;
+    for (const [a, b] of [[pts[0], pts[1]], [pts.at(-1), pts.at(-2)]]) {
+      const key = a.map(Math.round).join();
+      ends.set(key, ends.has(key) ? null : [a, b]); // 2回出てくるのは、途中のつなぎ目
+    }
+  }
+  for (const end of ends.values()) {
+    if (!end) continue;
+    const [[x, y], [tx, ty]] = end;
+    const d = Math.hypot(tx - x, ty - y) || 1;
+    for (let j = Math.floor(y - 5); j <= y + 5; j++) {
+      for (let i = Math.floor(x - 5); i <= x + 5; i++) {
+        const [dx, dy] = [i + 0.5 - x, j + 0.5 - y];
+        if (i < -pad || j < -pad || i >= w - pad || j >= w - pad || dx * dx + dy * dy > 25) continue;
+        const k = (j + pad) * w + i + pad;
+        if ((dx * (tx - x) + dy * (ty - y)) / d > -0.5) { pale[k] = 1; wide[k] = 0; }
+      }
+    }
+  }
+}
+// 画像の線だけから見つけた細い道の、描く形
+function chizuTrace(ink, found, lanes) {
+  const { w, pad, cov } = ink;
+  const { o, has, inside } = found;
   const spot = (i) => {
     let a = 0, sx = 0, sy = 0;
     const h = o.r > 2 ? 2 : 1;
@@ -477,7 +609,122 @@ function chizuLanes(px, size, zoom, next8 = () => null) {
     if (open[1]) while (b > a && Math.hypot(p[b][0] - p.at(-1)[0], p[b][1] - p.at(-1)[1]) < half) b--;
     if (b > a) dark.push(p.slice(a, b + 1));
   }
-  return { dark, white, over, isRail, ...o };
+  return { dark, white };
+}
+// 細い道を px から消し、描き直すための線を返す。道ではない線は薄くする。
+// next8(dx, dy) は、となりの画像の中身（データがあるときは使わない）。lines は道路のデータ（michi.js）。データがないときは、線の太さだけで見分ける
+function chizuLanes(px, size, zoom, next8 = () => null, lines = null) {
+  const o = LANE[zoom];
+  if (!o && !lines?.some((l) => l.kind === (zoom === 18 ? 'path' : 'wire'))) return null;
+  const ink = chizuInk(px, size, lines ? () => null : next8);
+  const { w, pad, v, gray, text, by, cov, n } = ink;
+  const shift = (pts) => pts.map(([x, y]) => [x + pad, y + pad]);
+  const wet = new Uint8Array(n); // 少しでも線がかかっている点
+  for (let i = 0; i < n; i++) wet[i] = cov[i] > 0.03 ? 1 : 0;
+  const mark = new Uint8Array(n); // 消す点
+  const keep = new Uint8Array(n); // 触らない点（大きい道路のふち、鉄道）
+  const pale = new Uint8Array(n); // 薄くする点
+  const gone = new Uint8Array(n); // 送電線
+  const wide = new Uint8Array(n); // 15で、3m以上の道のふちがある所（ふちのデータは15にはない）
+  const draw = { dark: [], white: [] };
+  let isRail;
+  if (lines) {
+    const r = { 15: 1.6, 16: 2.2, 17: 3.2, 18: 2.5 }[zoom];
+    for (const l of lines) {
+      if (l.kind === 'path' && r) chizuStamp(pale, w, shift(l.pts), r);
+      else if (l.kind === 'hole' && r) chizuStamp(pale, w, shift(l.pts), { 15: 3.5, 16: 6, 17: 11, 18: 20 }[zoom]); // トンネルの中のふち
+      else if (l.kind === 'edge') chizuStamp(keep, w, shift(l.pts), zoom > 16 ? 1.6 : 1.1);
+      else if (zoom === 15 && (l.kind === 'mid' || l.kind === 'wide')) chizuStamp(wide, w, shift(l.pts), l.kind === 'mid' ? 3 : 4.5);
+    }
+    if (zoom === 15) chizuHoles(ink, pale, wide, lines);
+  }
+  if (o) {
+    const found = chizuFind(ink, size, zoom);
+    const { chains, has, inside } = found;
+    const rail = new Uint8Array(n);
+    let lanes = chains.filter((c) => c.kind === 'lane' || (c.kind === 'spur' && (has(c.pts[0], 'lane') || has(c.pts.at(-1), 'lane'))));
+    if (lines) {
+      for (const l of lines) if (l.kind === 'rail') chizuStamp(rail, w, shift(l.pts), zoom > 15 ? 2.2 : 1.5);
+      Object.assign(draw, chizuRoads(ink, zoom, lines, rail));
+      const road = new Uint8Array(n); // データで道と分かった線のまわり
+      for (const p of draw.white) chizuStamp(road, w, shift(p), o.wide / 2 + 1.5);
+      for (const c of chains) { // データにない線は、道とみなさない
+        if (c.kind !== 'lane' && c.kind !== 'rail') continue;
+        const use = c.pts.filter((i) => inside(i) > -4);
+        const many = use.filter((i) => road[i] || rail[i]).length;
+        if (many < use.length / 2 && c.pts.length < 12 && !c.out && [c.pts[0], c.pts.at(-1)].some((i) => has(i, 'rim'))) continue; // 果樹園などの記号の一部
+        c.kind = many >= use.length / 2 ? 'road' : 'other';
+        if (c.kind === 'other') for (const i of c.pts) if (!road[i] && !rail[i] && !wide[i]) pale[i] = 2;
+      }
+      const other = new Uint8Array(n);
+      for (let i = 0; i < n; i++) if (pale[i] === 2) other[i] = 1;
+      chizuGrow(other, w, zoom - 14, wet);
+      for (let i = 0; i < n; i++) {
+        if (other[i]) { pale[i] = 1; keep[i] = 0; }
+        if (road[i] && !by[i] && v[i] < 246 && v[i] !== 210) mark[i] = 1;
+        if (road[i] || rail[i]) pale[i] = 0;
+      }
+      lanes = [];
+    } else {
+      for (const c of chains) if (c.kind === 'rail') for (const i of c.pts) rail[i] = 1;
+      for (const c of lanes) for (const i of c.pts) mark[i] = 1;
+    }
+    const solid = new Uint8Array(n);
+    for (let i = 0; i < n; i++) solid[i] = cov[i] >= 0.35 ? 1 : 0;
+    chizuGrow(rail, w, zoom - 13, solid);
+    isRail = (x, y) => rail[(y + pad) * w + x + pad];
+    for (const c of chains) {
+      if (c.kind !== 'rim' && c.kind !== 'rail') continue;
+      if (!lines) for (const i of c.pts) { keep[i] = 1; mark[i] = 0; }
+      else if (c.pts.filter((i) => pale[i]).length < c.pts.length * 0.4) for (const i of c.pts) if (!mark[i]) keep[i] = 1;
+    }
+    if (!lines) {
+      chizuGrow(keep, w, 1);
+      chizuGrow(mark, w, zoom - 13, wet);
+      Object.assign(draw, chizuTrace(ink, found, lanes));
+    }
+  }
+  const wires = lines && zoom < 18 ? lines.filter((l) => l.kind === 'wire').map((l) => shift(l.pts)) : [];
+  if (wires.length) {
+    const rim = new Uint8Array(n);
+    const [mid, big] = { 14: [3, 4], 15: [3.5, 5.5], 16: [5, 9], 17: [0, 0] }[zoom];
+    for (const l of lines) {
+      if (l.kind === 'edge') chizuStamp(rim, w, shift(l.pts), 2.5);
+      else if (big && (l.kind === 'wide' || l.kind === 'mid')) chizuStamp(rim, w, shift(l.pts), l.kind === 'wide' ? big : mid);
+      else if (zoom === 14 && l.kind === 'road') chizuStamp(rim, w, shift(l.pts), 2);
+    }
+    chizuWires(ink, gone, wires, zoom, mark, rim);
+  }
+  const under = (i) => { for (let dy = -2; dy <= 2; dy++) for (let j = i + dy * w - 2; j <= i + dy * w + 2; j++) if (mark[j]) return true; return false; };
+  const org = px.slice();
+  const tone = [0, 0, 0];
+  const ground = (x, y, most) => { // 線の下の色。まわりの明るい点の平均。川などの青は、ほかにないときだけ使う（most なら、多い方を使う）
+    let n0 = 0, r0 = 0, g0 = 0, b0 = 0, n1 = 0, r1 = 0, g1 = 0, b1 = 0;
+    const x0 = Math.max(0, x - 3), x1 = Math.min(size - 1, x + 3), y1 = Math.min(size - 1, y + 3);
+    for (let b = Math.max(0, y - 3); b <= y1; b++) {
+      for (let a = x0, q = (b * size + x0) * 4, k = (b + pad) * w + x0 + pad; a <= x1; a++, q += 4, k++) {
+        if (v[k] < 200) continue;
+        if (org[q + 2] - org[q] > 25) { n1++; r1 += org[q]; g1 += org[q + 1]; b1 += org[q + 2]; } else { n0++; r0 += org[q]; g0 += org[q + 1]; b0 += org[q + 2]; }
+      }
+    }
+    if (most ? n0 >= n1 && n0 : n0) { tone[0] = r0 / n0; tone[1] = g0 / n0; tone[2] = b0 / n0; } else if (n1) { tone[0] = r1 / n1; tone[1] = g1 / n1; tone[2] = b1 / n1; } else tone.fill(255);
+    return tone;
+  };
+  const over = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y + pad) * w + x + pad;
+      const p = (y * size + x) * 4;
+      if (by[i] && o && under(i)) { // 文字は、道の上に描き直す
+        if (text[i]) over.push(p, px[p], px[p + 1], px[p + 2], 255);
+        else if (gray[i] && v[i] < 240) over.push(p, 0, 0, 0, 255 - v[i]);
+      }
+      if (!(gone[i] && gray[i] && v[i] < 254) && (keep[i] || !(mark[i] || (pale[i] && wet[i])))) continue;
+      const to = ground(x, y, gone[i]);
+      for (let c = 0; c < 3; c++) px[p + c] = mark[i] || gone[i] ? to[c] : to[c] + (px[p + c] - to[c]) * LANE_PALE;
+    }
+  }
+  return draw.white.length ? { ...draw, over, isRail, ...o } : { isRail };
 }
 // 細い道を描く。濃い線の上に、少し細い白い線を重ねて2本線にする
 function chizuDraw(g, lane, size, scale) {
@@ -518,10 +765,10 @@ function chizuRead(img, zoom, rain) {
   }
 }
 // canvas に描く。scale は、なめらかに見せるための細かさ（2なら縦横2倍の点で描く）
-function chizuShow(canvas, px, zoom, rain, scale, next8) {
+function chizuShow(canvas, px, zoom, rain, scale, next8, lines) {
   const size = CHIZU_SIZE;
   const data = new ImageData(px.slice(), size, size);
-  const lane = chizuLanes(data.data, size, zoom, next8);
+  const lane = chizuLanes(data.data, size, zoom, next8, lines);
   if (rain) chizuRain(data.data, size, zoom, lane?.isRail);
   const big = lane?.dark ? scale : 1;
   const base = big > 1 ? document.createElement('canvas') : canvas;
@@ -534,11 +781,11 @@ function chizuShow(canvas, px, zoom, rain, scale, next8) {
   chizuDraw(g, lane, size, big);
 }
 // 画像を1枚だけ塗り直した canvas を返す。色を読み取れないときは、元の地図のまま返す
-function chizuPaint(img, zoom, rain = false, canvas = document.createElement('canvas'), scale = 2, next8) {
+function chizuPaint(img, zoom, { rain = false, canvas = document.createElement('canvas'), scale = 2, next8, lines = null } = {}) {
   const px = chizuRead(img, zoom, rain);
   if (px) {
-    chizuShow(canvas, px, zoom, rain, scale, next8);
-    if (LANE[zoom]) canvas.chizu = px; // となりの画像と線をつなぐときに使う
+    chizuShow(canvas, px, zoom, rain, scale, next8, lines);
+    if (zoom >= 14) Object.assign(canvas, { chizu: px, michi: lines }); // 描き直すときに使う
   } else {
     canvas.width = canvas.height = CHIZU_SIZE;
     canvas.getContext('2d').drawImage(img, 0, 0);
@@ -551,14 +798,20 @@ const ChizuLayer = L.GridLayer.extend({
   createTile(coords, done) {
     const { x, y, z } = coords;
     const canvas = document.createElement('canvas');
+    const roads = typeof michiFor === 'function' ? michiFor(z, x, y).catch(() => null) : null; // 道路のデータ（michi.js）
     const load = (i) => {
       const img = new Image();
       if (i < CHIZU_RETRY) img.crossOrigin = 'anonymous'; // 画像の色を読み取るために要る。最後の1回は付けずに、元の地図だけでも出す
-      img.onload = () => {
+      img.onload = async () => {
+        const lines = await Promise.race([roads, new Promise((ok) => { setTimeout(ok, CHIZU_WAIT); })]);
         if (canvas.gone) return;
-        chizuPaint(img, z, this.options.rain, canvas, CHIZU_SCALE, this._around(coords));
+        chizuPaint(img, z, { rain: this.options.rain, canvas, scale: CHIZU_SCALE, next8: this._around(coords), lines });
         done(null, canvas);
-        if (canvas.chizu) this._join(coords);
+        if (!canvas.chizu) return;
+        this._join(coords);
+        if (lines !== undefined) return;
+        canvas.michi = await roads; // 遅れて届いたら、描き直す
+        if (canvas.michi && !canvas.gone) this._show(canvas, coords);
       };
       img.onerror = () => {
         if (i < CHIZU_RETRY) setTimeout(() => { if (!canvas.gone) load(i + 1); }, 400 * (i + 1));
@@ -572,21 +825,23 @@ const ChizuLayer = L.GridLayer.extend({
   },
   _near({ x, y, z }, dx, dy) { return this._tiles[`${x + dx}:${y + dy}:${z}`]; },
   _around(coords) { return (dx, dy) => this._near(coords, dx, dy)?.el.chizu; },
+  _show(el, coords) { chizuShow(el, el.chizu, coords.z, this.options.rain, CHIZU_SCALE, this._around(coords), el.michi); },
   // あとから届いた画像のまわりは、継ぎ目の線がつながるように描き直す。まとめて、1枚ずつ
   _join(coords) {
+    if (!LANE[coords.z]) return;
     this._stale ??= new Set();
-    for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) { const t = this._near(coords, dx, dy); if ((dx || dy) && t?.el.chizu) this._stale.add(t); }
+    for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) { const t = this._near(coords, dx, dy); if ((dx || dy) && t?.el.chizu && !t.el.michi) this._stale.add(t); }
     clearTimeout(this._joining);
     const next = () => {
       const [t] = this._stale;
       if (!t) return;
       this._stale.delete(t);
-      if (!t.el.gone) chizuShow(t.el, t.el.chizu, t.coords.z, this.options.rain, CHIZU_SCALE, this._around(t.coords));
+      if (!t.el.gone) this._show(t.el, t.coords);
       this._joining = setTimeout(next, 0);
     };
     this._joining = setTimeout(next, 150);
   },
 });
 ChizuLayer.addInitHook?.(function () {
-  this.on('tileunload', (e) => { e.tile.gone = true; e.tile.chizu = null; }); // 範囲の外に出た画像は、取り直さない
+  this.on('tileunload', (e) => { e.tile.gone = true; e.tile.chizu = e.tile.michi = null; }); // 範囲の外に出た画像は、取り直さない
 });

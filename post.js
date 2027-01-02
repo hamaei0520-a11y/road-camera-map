@@ -329,7 +329,8 @@ async function fetchTile(zoom, tx, ty) {
   for (let i = 0; ; i++) {
     try {
       const img = await loadImage(`https://cyberjapandata.gsi.go.jp/xyz/pale/${zoom}/${tx}/${ty}.png?post${i || ''}`, true);
-      return typeof chizuPaint === 'function' ? chizuPaint(img, zoom) : img; // 等高線を薄くし、細い道を2本線にする（amechizu.js）
+      if (typeof chizuPaint !== 'function') return img;
+      return chizuPaint(img, zoom, { lines: typeof michiSoon === 'function' ? await michiSoon(3000, zoom, tx, ty) : null }); // 等高線を薄くし、細い道を2本線にする（amechizu.js、michi.js）
     } catch (e) {
       if (i >= 3) throw e;
       await wait(400 * (i + 1));
@@ -364,7 +365,7 @@ async function drawMiniMap(ctx, box, at, credits) {
   const timeout = new Promise((resolve) => { setTimeout(resolve, 8000, 'timeout'); });
   const tiles = (await Promise.all(jobs.map((j) => Promise.race([j.catch(() => null), timeout])))).filter((t) => t?.img);
   // 細い道が、画像の継ぎ目でもつながるように描き直す
-  for (const { img, tx, ty } of tiles) if (img.chizu) chizuShow(img, img.chizu, zoom, false, 2, (dx, dy) => tiles.find((t) => t.tx === tx + dx && t.ty === ty + dy)?.img.chizu);
+  for (const { img, tx, ty } of tiles) if (img.chizu) chizuShow(img, img.chizu, zoom, false, 2, (dx, dy) => tiles.find((t) => t.tx === tx + dx && t.ty === ty + dy)?.img.chizu, img.michi);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
